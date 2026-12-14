@@ -70,6 +70,8 @@ public:
     // Opens a thread in a pane beside the chat (as many as fit beside a usable stage) and follows its conversation.
     void openThread(const AgentId& id);
     void closeThread(const AgentId& id);
+    // Starts the agent for a comment, as its Send button does.
+    void sendComment(const Comment& comment);
     // Harnesses: the onboarding screen (connect, install, sign in) and the picker under the composer.
     // `select` opens the screen on that harness ("registry" for the ACP registry search).
     void setOnboardOpen(bool open, const std::string& select = {});
@@ -163,7 +165,7 @@ private:
     StageImage stage_;
     Rid window_ = R_INVALID_ID;
     bool chatLeft_ = false;
-    bool trayOpen_ = false, menuOpen_ = false, inspectorOpen_ = true;
+    bool trayOpen_ = false, menuOpen_ = false, inspectorOpen_ = false;  // opens on selecting a part or object
     uint64_t shownVersion_ = 0, shownChat_ = 0;
     double lastPoll_ = 0;
     int scrollFrames_ = 0;
@@ -172,6 +174,7 @@ private:
     bool threadsTab_ = false;               // the dock shows the Threads tab, not the project's chat
     std::vector<Rid> dots_;                 // three per working thread, in the chat and the Threads tab
     int dotPhase_ = -1;
+    std::vector<Rid> pinDots_;  // the stage tag's, rebuilt with the pin rather than the chat
     bool totalsShown_ = true;
     std::map<std::string, Rid> paneInputs_;      // thread id -> its pane's reply field
     std::map<std::string, Rid> paneScrolls_;     // thread id -> its pane's message list

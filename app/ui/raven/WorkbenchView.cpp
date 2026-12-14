@@ -127,6 +127,12 @@ void WorkbenchView::bindStatic() {
         });
     }, {kAccent, 0xD12A25, 1, 1, true});
     onClick(find("parts.button"), [this] { post([this] { setTrayOpen(!trayOpen_); }); });
+    onClick(find("totals"), [this] {
+        post([this] {
+            inspectorOpen_ = !inspectorOpen_;
+            shownVersion_ = 0;
+        });
+    });
     onClick(find("actions"), [this] { post([this] { setMenuOpen(!menuOpen_); }); });
     onClick(find("chat.side"), [this] { post([this] { setChatLeft(!chatLeft_); }); },
             {kHud2, 0xE9ECEF, 1, 1, true});
@@ -440,6 +446,24 @@ Rid WorkbenchView::checkRow(Rid parent, const Check& c) {
     Rslot_set_valign(name, R_VALIGN_CENTER);
     pill(top, c.verdict);
     if (c.verdict != Verdict::Supported && !c.reason.empty()) wrapLabel(col, c.reason, fonts_.regular, 12, kMute);
+    // A check that does not hold is one click from a thread that fixes it or runs it again.
+    if (c.verdict != Verdict::Supported) {
+        const PartId part = c.inputs.empty() ? PartId{} : c.inputs.front();
+        auto ask = [this, part](std::string text) {
+            post([this, part, text] {
+                if (part.value.empty()) sendText(text);
+                else askAbout(part, text);
+            });
+        };
+        Rid row = hbox(col, 6);
+        Rslot_set_padding(row, 0, 4, 0, 0);
+        const std::string why = c.reason.empty() ? "" : " It reports: " + c.reason;
+        if (c.verdict == Verdict::Refuted)
+            button(row, "Fix", true, [ask, name = c.name, why] {
+                ask("Fix the failing check \"" + name + "\"." + why);
+            });
+        button(row, "Re-run", false, [ask, name = c.name] { ask("Re-run the check \"" + name + "\" and report the result."); });
+    }
     return card;
 }
 
@@ -447,6 +471,7 @@ void WorkbenchView::buildInspector() {
     Rid panel = find("inspector");
     Rid body = find("inspector.body");
     Rwidget_clear_children(body);
+    if (model_.selectedPart()) inspectorOpen_ = true;  // a selection however made, the stage or --select
     Rwidget_set_visibility(panel, inspectorOpen_ && !simulating_ ? R_VISIBLE : R_COLLAPSED);
     const Project& p = model_.project();
 
@@ -612,11 +637,39 @@ void WorkbenchView::buildPin() {
     Rid pinW = find("pin");
     Rid body = find("pin.body");
     Rwidget_clear_children(body);
-    const Comment* c = model_.openComment();
+    pinDots_.clear();
+    const auto pin = model_.stagePin();
+    const Comment* c = pin.comment;
     if (!c || simulating_ || (!pinLocator_ && !anchors_.count(c->anchor.part.value))) {
         Rwidget_set_visibility(pinW, R_HIDDEN);
         return;
     }
+    if (pin.thread) {
+        // Sent: a small tag on the part that follows its thread; clicking it opens the thread beside the chat.
+        Rwidget_set_size(pinW, -1, -1);
+        const AgentCardView& t = *pin.thread;
+        Rid tag = border(body, kHud, 1, 2, 0, 0);
+        Rid row = hbox(tag, 7);
+        const size_t before = dots_.size();
+        Rslot_set_valign(progress(row, t), R_VALIGN_CENTER);
+        pinDots_.assign(dots_.begin() + static_cast<long>(before), dots_.end());
+        dots_.resize(before);
+        Rid name = label(row, clamp(t.title, 26), fonts_.semibold, 12, kInk);
+        Rslot_set_valign(name, R_VALIGN_CENTER);
+        const std::string state = t.state == ThreadState::Waiting  ? "Needs you"
+                                  : t.state == ThreadState::Review ? "Ready for review"
+                                  : t.state == ThreadState::Failed ? "Stopped"
+                                  : t.state == ThreadState::Done   ? "Done"
+                                                                   : "";
+        if (!state.empty()) {
+            Rid st = label(row, state, fonts_.regular, 11.5f, kMute);
+            Rslot_set_valign(st, R_VALIGN_CENTER);
+        }
+        onClick(tag, [this, id = t.id] { post([this, id] { openThread(id); }); }, {kHud, kHud2, 1, 1, true});
+        Rwidget_set_visibility(pinW, R_VISIBLE);
+        return;
+    }
+    Rwidget_set_size(pinW, 256, -1);
     const Part* part = model_.project().findPart(c->anchor.part);
     Rid head = hbox(body, 4);
     label(head, "You", fonts_.semibold, 11, kInk);
@@ -626,13 +679,6 @@ void WorkbenchView::buildPin() {
     std::string text = c->text;
     if (auto at = text.find("\xE2\x80\xA6 "); at != std::string::npos) text.replace(at, 4, "\xE2\x80\xA6 ");
     wrapLabel(body, text, fonts_.regular, 13, kInk);
-    if (c->status != CommentStatus::Open) {
-        const bool done = c->status == CommentStatus::Resolved;
-        Rid s = border(body, done ? 0xE3F6EE : 0xE7F0FD, 1, 9, 7, 1);
-        Rslot_set_halign(s, R_HALIGN_LEFT);
-        label(s, done ? "Resolved" : "Agent working", fonts_.semibold, 11, done ? 0x0E6B45 : 0x1452B3);
-        if (done && !c->reply.empty()) wrapLabel(body, c->reply, fonts_.regular, 12.5f, kBody);
-    }
     Rid foot = hbox(body, 8);
     Rid open = border(foot, 0xF1F3F5, 1, 9, 8, 2);
     label(open, "Open", fonts_.semibold, 11, kInk);
@@ -642,24 +688,25 @@ void WorkbenchView::buildPin() {
     if (c->status == CommentStatus::Open) {
         Rid sendB = border(foot, kInk, 1, 3, 9, 3);
         label(sendB, "Send", fonts_.semibold, 12, kHud);
-        onClick(sendB, [this, comment = *c] {
-            post([this, comment] {
-                if (!agent_) return;
-                const HarnessChoice runOn = model_.choice();
-                if (runOn.harness.empty()) {
-                    setOnboardOpen(true);
-                    return;
-                }
-                StartAgentOptions opts;
-                opts.provider = runOn.harness;
-                opts.model = runOn.model;
-                auto id = agent_->startAgentForComment(comment, std::nullopt, opts);
-                std::printf("comment %s sent to %s\n", comment.id.value.c_str(), id.ok() ? id->agent.value.c_str() : "nobody");
-                std::fflush(stdout);
-            });
-        }, {kInk, 0x2C3137, 1, 1, true});
+        onClick(sendB, [this, comment = *c] { post([this, comment] { sendComment(comment); }); },
+                {kInk, 0x2C3137, 1, 1, true});
     }
     Rwidget_set_visibility(pinW, R_VISIBLE);
+}
+
+void WorkbenchView::sendComment(const Comment& comment) {
+    if (!agent_) return;
+    const HarnessChoice runOn = model_.choice();
+    if (runOn.harness.empty()) {
+        setOnboardOpen(true);
+        return;
+    }
+    StartAgentOptions opts;
+    opts.provider = runOn.harness;
+    opts.model = runOn.model;
+    auto id = agent_->startAgentForComment(comment, std::nullopt, opts);
+    std::printf("comment %s sent to %s\n", comment.id.value.c_str(), id.ok() ? id->agent.value.c_str() : "nobody");
+    std::fflush(stdout);
 }
 
 void WorkbenchView::setPinLocator(PinLocator locator, std::function<std::optional<Rect>()> avoid) {
@@ -693,7 +740,7 @@ WorkbenchView::Rect WorkbenchView::freeStageRect() const {
 
 void WorkbenchView::placePin() {
     Rid pinW = find("pin");
-    const Comment* c = model_.openComment();
+    const Comment* c = model_.stagePin().comment;
     if (pinW == R_INVALID_ID || !c || simulating_) {
         stage_.setLeader(std::nullopt);
         return;
@@ -790,9 +837,10 @@ Rid WorkbenchView::progress(Rid parent, const AgentCardView& card) {
 void WorkbenchView::animateDots(double t) {
     // One of the three dots is bright at a time, stepping three times a second: no continuous repaint.
     const int phase = static_cast<int>(t * 3) % 3;
-    if (phase == dotPhase_ || dots_.empty()) return;
+    if (phase == dotPhase_ || (dots_.empty() && pinDots_.empty())) return;
     dotPhase_ = phase;
     for (size_t i = 0; i < dots_.size(); ++i) setBackground(dots_[i], kRun, int(i % 3) == phase ? 1.0f : 0.3f);
+    for (size_t i = 0; i < pinDots_.size(); ++i) setBackground(pinDots_[i], kRun, int(i % 3) == phase ? 1.0f : 0.3f);
 }
 
 void WorkbenchView::answer(const AgentCardView& card, ApprovalDecision decision) {
