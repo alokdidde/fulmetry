@@ -104,7 +104,7 @@ void WorkbenchView::bindStatic() {
     trackEyebrows(find("root"));
     // tracking for the brand: .08em
     setText(find("brand"), tracked("FULMETRY", 2));
-    setText(find("chat.title"), model_.project().name + " project");
+    buildDockTabs();
     setText(find("hint"),
             "**Drag** to orbit \xC2\xB7 **right-drag** to pan \xC2\xB7 **wheel** to zoom  \n"
             "**Click** a part to select it \xC2\xB7 **right-click** for its actions");
@@ -203,6 +203,11 @@ void WorkbenchView::send() {
     }
 }
 
+void WorkbenchView::sendText(const std::string& text) {
+    Rtext_input_set_text(find("composer"), text.c_str());
+    send();
+}
+
 void WorkbenchView::selectPart(const PartId& part) {
     post([this, part] {
         if (model_.selectPart(part)) {
@@ -270,6 +275,7 @@ void WorkbenchView::update(double t) {
     bus_.drain();
     sync();
     placePin();
+    animateDots(t);
     // a freshly built chat lays out over a frame or two; keep the newest message in view meanwhile
     if (scrollFrames_ > 0) {
         --scrollFrames_;
@@ -299,6 +305,8 @@ void WorkbenchView::sync() {
     if (model_.chatVersion() != shownChat_) {
         shownChat_ = model_.chatVersion();
         buildChat();
+        buildThreads();
+        buildDockTabs();
     }
     if (model_.harnessVersion() != shownHarness_) {
         buildHarnessChip();
@@ -749,24 +757,69 @@ Rid WorkbenchView::chip(Rid parent, const Chip& c) {
     return b;
 }
 
+Rid WorkbenchView::progress(Rid parent, const AgentCardView& card) {
+    if (card.state == ThreadState::Working) {
+        Rid row = hbox(parent, 3);
+        for (int i = 0; i < 3; ++i) {
+            Rid d = border(row, kRun, 1, 2.5f, 0, 0);
+            Rwidget_set_size(d, 5, 5);
+            Rslot_set_valign(d, R_VALIGN_CENTER);
+            dots_.push_back(d);
+        }
+        dotPhase_ = -1;
+        return row;
+    }
+    const uint32_t c = card.state == ThreadState::Waiting  ? kUnres
+                       : card.state == ThreadState::Review ? kPass
+                       : card.state == ThreadState::Failed ? kAccent
+                                                           : kMute;
+    Rid d = border(parent, c, 1, 4.5f, 0, 0);
+    Rwidget_set_size(d, 9, 9);
+    return d;
+}
+
+void WorkbenchView::animateDots(double t) {
+    // One of the three dots is bright at a time, stepping three times a second: no continuous repaint.
+    const int phase = static_cast<int>(t * 3) % 3;
+    if (phase == dotPhase_ || dots_.empty()) return;
+    dotPhase_ = phase;
+    for (size_t i = 0; i < dots_.size(); ++i) setBackground(dots_[i], kRun, int(i % 3) == phase ? 1.0f : 0.3f);
+}
+
+void WorkbenchView::answer(const AgentCardView& card, ApprovalDecision decision) {
+    if (!agent_ || !card.approval) return;
+    auto st = agent_->respondToApproval(card.id, card.approval->requestId, decision);
+    std::printf("approval %s: %s%s\n", card.id.value.c_str(), decision == ApprovalDecision::Accept ? "allowed" : "declined",
+                st.ok() ? "" : (" refused: " + st.error().message).c_str());
+    std::fflush(stdout);
+}
+
 void WorkbenchView::agentCard(Rid parent, const AgentCardView& card) {
-    Rid box = border(parent, kHud, 1, 8, 12, 10);
-    outline(box, kLine);
-    Rid col = vbox(box, 6);
-    Rid top = hbox(col, 8);
-    Rid dot = border(top, parseHex(card.color, kRun), 1, 4.5f, 0, 0);
-    Rwidget_set_size(dot, 9, 9);
-    Rslot_set_valign(dot, R_VALIGN_CENTER);
+    // A rule down the left, as the project chat in Claude groups a thread's output under the thread's name.
+    Rid g = hbox(parent, 11);
+    Rid bar = border(g, kLine, 1, 1, 0, 0);
+    Rwidget_set_size(bar, 2, -1);
+    Rslot_set_valign(bar, R_VALIGN_FILL);
+    Rid col = vbox(g, 5);
+    Rslot_set_fill(col, 1);
+    Rid top = hbox(col, 7);
+    Rslot_set_valign(progress(top, card), R_VALIGN_CENTER);
     Rid title = label(top, card.title, fonts_.semibold, 13, kInk);
-    Rslot_set_fill(title, 1);
     Rslot_set_valign(title, R_VALIGN_CENTER);
-    Rid st = label(top, clamp(card.status, 22), fonts_.regular, 11.5f, card.done ? kMute : kRun);
+    const std::string step = card.state == ThreadState::Waiting ? "Waiting on you"
+                             : card.state == ThreadState::Review ? "Ready for review"
+                                                                 : card.status;
+    Rid st = label(top, "\xC2\xB7 " + clamp(step, 26), fonts_.regular, 12, kMute);
     Rslot_set_valign(st, R_VALIGN_CENTER);
-    // two lines, as the prototype clamps it: card width 352 - 2 x 14 - 38 (avatar) - 2 x 13 (card) - the scroll bar, with a margin
-    if (!card.preview.empty())
-        wrapLabel(col, clampLines(card.preview, fonts_.regular, 12.5f, 246, 2), fonts_.regular, 12.5f, kMute);
-    if (!card.harness.empty()) label(col, card.harness, fonts_.regular, 11, kMute);
-    if (!card.chips.empty()) {
+    Rslot_set_fill(st, 1);
+    const std::string text = card.approval ? card.approval->title : card.preview;
+    if (!text.empty()) wrapLabel(col, clampLines(text, fonts_.regular, 13, 270, 4), fonts_.regular, 13, kBody);
+    if (card.approval) {
+        Rid row = hbox(col, 6);
+        button(row, "Allow", true, [this, card] { answer(card, ApprovalDecision::Accept); });
+        button(row, "Not now", false, [this, card] { answer(card, ApprovalDecision::Decline); });
+    }
+    if (!card.chips.empty() || !card.harness.empty()) {
         Rid chips = Rwidget_add_child(col, Rwidget_create(R_WIDGET_WRAP_BOX));
         Rpanel_set_spacing(chips, 5);
         size_t shown = 0;
@@ -775,16 +828,99 @@ void WorkbenchView::agentCard(Rid parent, const AgentCardView& card) {
             chip(chips, c);
         }
         if (card.chips.size() > 3) label(chips, "+" + std::to_string(card.chips.size() - 3), fonts_.regular, 11, kMute);
+        if (!card.harness.empty()) {
+            Rid h = label(chips, card.harness, fonts_.regular, 11, kMute);
+            Rslot_set_valign(h, R_VALIGN_CENTER);
+        }
     }
-    Rid foot = hbox(col, 4);
-    icon(foot, opt_.assets, "reply");
-    Rid n = label(foot, std::to_string(card.replies) + (card.replies == 1 ? " reply" : " replies"), fonts_.regular, 12, kRun);
-    Rslot_set_valign(n, R_VALIGN_CENTER);
-    spacer(foot, 1);
-    icon(foot, opt_.assets, "chevron");
+}
+
+void WorkbenchView::threadRow(Rid list, const AgentCardView& card) {
+    Rid b = border(list, kHud, 1, 8, 10, 8);
+    Rid col = vbox(b, 3);
+    Rid top = hbox(col, 8);
+    Rslot_set_valign(progress(top, card), R_VALIGN_CENTER);
+    Rid t = label(top, card.title, fonts_.semibold, 13, kInk);
+    Rslot_set_valign(t, R_VALIGN_CENTER);
+    std::string sub = card.approval ? card.approval->title : card.status;
+    if (!card.chips.empty()) sub += " \xC2\xB7 " + card.chips.front().label;
+    const float indent = card.state == ThreadState::Working ? 29 : 17;  // under the title, past the dots or dot
+    Rid l = label(col, clamp(sub, 44), fonts_.regular, 12, kMute);
+    Rslot_set_padding(l, indent, 0, 0, 0);
+    if (card.approval) {
+        Rid row = hbox(col, 6);
+        Rslot_set_padding(row, indent, 4, 0, 0);
+        button(row, "Allow", true, [this, card] { answer(card, ApprovalDecision::Accept); });
+        button(row, "Not now", false, [this, card] { answer(card, ApprovalDecision::Decline); });
+    }
+    onClick(b, [] {}, {kHud, kHud2, 1, 1, true});
+}
+
+void WorkbenchView::buildThreads() {
+    Rid list = find("thread.list");
+    if (list == R_INVALID_ID) return;
+    Rwidget_clear_children(list);
+    const std::pair<ThreadState, const char*> groups[] = {{ThreadState::Waiting, "Waiting on you"},
+                                                          {ThreadState::Working, "Working"},
+                                                          {ThreadState::Review, "Ready for review"},
+                                                          {ThreadState::Failed, "Stopped or failed"},
+                                                          {ThreadState::Done, "Done"}};
+    bool any = false;
+    for (const auto& [state, name] : groups) {
+        const int n = model_.threadsIn(state);
+        if (n == 0) continue;
+        Rid head = label(list, std::string(name) + " \xC2\xB7 " + std::to_string(n), fonts_.medium, 12, kMute);
+        Rslot_set_padding(head, 6, any ? 12 : 0, 0, 2);
+        any = true;
+        // newest first inside a group
+        const auto& all = model_.threads();
+        for (auto it = all.rbegin(); it != all.rend(); ++it)
+            if (it->state == state) threadRow(list, *it);
+    }
+    if (!any) wrapLabel(list, "No threads yet. Ask for something in the chat, or comment on a part.", fonts_.regular, 13, kMute);
+}
+
+void WorkbenchView::buildDockTabs() {
+    Rid tabs = find("chat.tabs");
+    if (tabs == R_INVALID_ID) return;
+    Rwidget_clear_children(tabs);
+    auto tab = [&](const std::string& text, bool on, int count, bool threads) {
+        Rid b = border(tabs, on ? kHud2 : kHud, 1, 8, 11, 6);
+        Rid row = hbox(b, 6);
+        Rid l = label(row, text, on ? fonts_.semibold : fonts_.regular, 13.5f, on ? kInk : kMute);
+        Rslot_set_valign(l, R_VALIGN_CENTER);
+        if (count > 0) {
+            Rid badge = border(row, kRun, 1, 8, 6, 0);
+            Rid n = label(badge, std::to_string(count), fonts_.semibold, 11, kHud);
+            Rslot_set_valign(n, R_VALIGN_CENTER);
+            Rslot_set_valign(badge, R_VALIGN_CENTER);
+        }
+        onClick(b, [this, threads] { post([this, threads] { setDockTab(threads); }); }, {on ? kHud2 : kHud, kHud2, 1, 1, true});
+    };
+    tab(clamp(model_.project().name, 24), !threadsTab_, 0, false);
+    const int waiting = model_.threadsIn(ThreadState::Waiting);
+    tab("Threads", threadsTab_, waiting, true);
+}
+
+void WorkbenchView::setDockTab(bool threads) {
+    threadsTab_ = threads;
+    Rwidget_set_visibility(find("messages"), threads ? R_COLLAPSED : R_VISIBLE);
+    Rwidget_set_visibility(find("threads"), threads ? R_VISIBLE : R_COLLAPSED);
+    Rwidget_set_visibility(find("composer.rule"), threads ? R_COLLAPSED : R_VISIBLE);
+    Rwidget_set_visibility(find("composer.area"), threads ? R_COLLAPSED : R_VISIBLE);
+    shownChat_ = 0;  // rebuild the tabs, chat and threads on the next sync
+    std::printf("dock tab: %s\n", threads ? "threads" : "chat");
+    std::fflush(stdout);
 }
 
 void WorkbenchView::chatEntry(Rid list, const ChatEntry& e) {
+    if (e.kind == ChatEntry::Kind::Thread) {
+        if (!e.card) return;
+        Rid holder = vbox(list, 0);
+        Rslot_set_padding(holder, 38, 0, 0, 0);  // under the messages' text, past the avatar
+        agentCard(holder, *e.card);
+        return;
+    }
     if (e.kind == ChatEntry::Kind::Divider) {
         Rid row = hbox(list, 8);
         Rslot_set_padding(row, 0, 2, 0, 2);
@@ -838,6 +974,7 @@ void WorkbenchView::buildChat() {
     Rid list = find("message.list");
     Rwidget_clear_children(list);
     chatChips_.clear();
+    dots_.clear();
     for (const auto& e : model_.chat()) chatEntry(list, e);
     scrollFrames_ = 3;
 }

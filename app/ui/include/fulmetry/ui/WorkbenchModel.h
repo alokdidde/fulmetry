@@ -47,8 +47,13 @@ struct Chip {
     std::string color;
 };
 
+// Where a thread stands, as the Threads tab groups it: what needs the person first.
+enum class ThreadState { Waiting, Working, Review, Done, Failed };
+
 struct AgentCardView {
     AgentId id;
+    ThreadState state = ThreadState::Done;
+    std::optional<ApprovalRequest> approval;  // what it waits on, answered from the chat or the Threads tab
     std::string title;
     std::string status;   // current step, or "Done"
     bool done = false;
@@ -67,7 +72,7 @@ struct HarnessChoice {
 };
 
 struct ChatEntry {
-    enum class Kind { Message, Divider };
+    enum class Kind { Message, Divider, Thread };  // Thread: a thread's output, grouped under its name
     Kind kind = Kind::Message;
     std::string author;  // "Claude" or "You"
     std::string time;    // "10:05"
@@ -126,6 +131,9 @@ public:
     // Adds the person's message (pinned to the selected part, if any) and returns the request for the agent
     // back end. Empty text: "invalid_argument"; no harness ready: "no_harness" (nothing is added).
     Result<ChatRequest> compose(const std::string& text, const std::string& time);
+    // Every thread of this project, oldest first: the agents the chat and comments started, not the chat itself.
+    const std::vector<AgentCardView>& threads() const { return threads_; }
+    int threadsIn(ThreadState state) const;
     // ---- harnesses (the onboarding screen and the composer's picker)
     const std::vector<Harness>& harnesses() const { return harnesses_; }
     uint64_t harnessVersion() const { return harnessVersion_; }
@@ -159,6 +167,8 @@ private:
     std::optional<PartId> selected_;
     bool exploded_ = false, xray_ = false;
     std::vector<ChatEntry> chat_;
+    std::vector<AgentCardView> threads_;
+    void keepThread(const AgentCardView& card);
     uint64_t version_ = 1, chatVersion_ = 1, harnessVersion_ = 1;
     std::vector<Harness> harnesses_;
     HarnessChoice preferred_;

@@ -111,19 +111,20 @@
 		<Border Name="chat.rule" Width="1" Background="#E1E5EA"/>
 		<Border Name="chat" Width="352" Background="#FFFFFF">
 			<VBox Spacing="0">
-				<HBox Spacing="8" Slot.Padding="14,12,14,10">
-					<VBox Spacing="1" Slot.Fill="1">
-						<Eyebrow>PROJECT CHAT</Eyebrow>
-						<Label Name="chat.title" Font="fonts/Inter-SemiBold.ttf" TextSize="15" Color="#14171A"/>
-					</VBox>
+				<!-- tabs: the project's chat (named after the project), then its threads by what needs the person -->
+				<HBox Spacing="8" Slot.Padding="10,9,12,9">
+					<HBox Name="chat.tabs" Spacing="2" Slot.Fill="1" Slot.VAlign="Center"/>
 					<SmallButton Name="chat.side" Text="Dock left" Slot.VAlign="Center"/>
 				</HBox>
 				<Rule Vertical="false"/>
 				<ScrollBox Name="messages" Slot.Fill="1">
 					<VBox Name="message.list" Spacing="14" Slot.Padding="14,14,14,14"/>
 				</ScrollBox>
-				<Rule Vertical="false"/>
-				<VBox Spacing="8" Slot.Padding="12,10,12,12">
+				<ScrollBox Name="threads" Slot.Fill="1" Visibility="Collapsed">
+					<VBox Name="thread.list" Spacing="4" Slot.Padding="10,12,10,14"/>
+				</ScrollBox>
+				<Rule Name="composer.rule" Vertical="false"/>
+				<VBox Name="composer.area" Spacing="8" Slot.Padding="12,10,12,12">
 					<HBox Name="about" Spacing="6">
 						<Label TextSize="11.5" Color="#66707B" Slot.VAlign="Center">About</Label>
 						<Border Background="#F3F5F7" BorderColor="#E1E5EA" BorderWidth="1" CornerRadius="9" Padding="7,1,8,2" Slot.VAlign="Center">

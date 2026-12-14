@@ -21,7 +21,7 @@
 // and Claude Code and Codex are the real ones: installed, signed in and out through their own CLIs (CliSignIn).
 // --cli-accounts does that with --harnesses too.
 // --do runs a harness command once the window is up, as its button would (WorkbenchView::harnessCommand), e.g.
-// --do signin:codex. The chosen harness and model are kept in settings.json under FULMETRY_CONFIG_DIR, else
+// --do signin:codex. --do send:<text> sends a chat message; --do tab:threads opens the Threads tab. The chosen harness and model are kept in settings.json under FULMETRY_CONFIG_DIR, else
 // $XDG_CONFIG_HOME/fulmetry or ~/.config/fulmetry (%APPDATA%\Fulmetry on Windows).
 // Simulate (the button, or --simulate at start) drives the object in a room: fixtures/rover/sim/living-room.json by
 // default, on MuJoCo when this build has it (FULMETRY_WITH_MUJOCO), else on the kinematic fake. --sim-seconds steps
@@ -529,6 +529,8 @@ int main(int argc, char** argv) {
                 if (o.open == "home") view.setHomeOpen(true);
                 for (const auto& cmd : o.commands)
                     if (cmd.rfind("create:", 0) == 0) view.post([&view, idea = cmd.substr(7)] { view.createProject(idea); });
+                    else if (cmd.rfind("send:", 0) == 0) view.post([&view, text = cmd.substr(5)] { view.sendText(text); });
+                    else if (cmd == "tab:threads") view.post([&view] { view.showThreads(true); });
                     else if (!view.harnessCommand(cmd)) std::fprintf(stderr, "harness command %s failed\n", cmd.c_str());
                 if (o.open == "onboard" || !o.onboard.empty()) view.setOnboardOpen(true, o.onboard);
                 if (o.open == "picker") view.setPickerOpen(true);

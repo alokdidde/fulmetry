@@ -67,6 +67,8 @@ TEST_CASE("agentUpdated decodes waiting and stopped onto the card") {
     CHECK(waiting.parts.size() == 1);
     CHECK(waiting.comment->value == "cmt:1");
     CHECK(waiting.worktreePath == "/w/1");
+    CHECK_FALSE(waiting.coordinator);
+    CHECK(net::wire::agentCard(R"({"agentId":"c","name":"Chat","state":"working","step":"","role":"chat"})").coordinator);
 
     auto stopped = net::wire::agentCard(R"({"agentId":"t1","name":"x","state":"stopped","step":"Stopped"})");
     CHECK(stopped.state == AgentState::Failed);

@@ -220,11 +220,15 @@ Status WorkbenchModel::loadChat(const std::string& text) {
             v.preview = a.value("preview", "");
             v.replies = a.value("replies", 0);
             if (a.contains("chips")) v.chips = chipsOf(a["chips"]);
+            v.state = v.done ? ThreadState::Done : ThreadState::Working;
             c.card = std::move(v);
         }
         out.push_back(std::move(c));
     }
     chat_ = std::move(out);
+    threads_.clear();
+    for (const auto& e : chat_)
+        if (e.card) keepThread(*e.card);
     touchChat();
     return Ok{};
 }
@@ -256,6 +260,19 @@ Result<ChatRequest> WorkbenchModel::compose(const std::string& text, const std::
     return req;
 }
 
+void WorkbenchModel::keepThread(const AgentCardView& card) {
+    for (auto& t : threads_)
+        if (t.id == card.id) {
+            t = card;
+            return;
+        }
+    threads_.push_back(card);
+}
+
+int WorkbenchModel::threadsIn(ThreadState state) const {
+    return static_cast<int>(std::count_if(threads_.begin(), threads_.end(), [&](const AgentCardView& t) { return t.state == state; }));
+}
+
 AgentCardView WorkbenchModel::cardFrom(const AgentCard& card) const {
     AgentCardView v;
     v.id = card.id;
@@ -265,6 +282,12 @@ AgentCardView WorkbenchModel::cardFrom(const AgentCard& card) const {
     v.color = card.state == AgentState::Failed ? "#e5322d" : v.done ? kDone : kRunning;
     v.preview = card.preview;
     v.replies = card.replies;
+    if (card.pendingApproval) v.approval = card.pendingApproval;
+    v.state = card.state == AgentState::Failed ? ThreadState::Failed
+              : v.approval                     ? ThreadState::Waiting
+              : !v.done                        ? ThreadState::Working
+              : card.revision                  ? ThreadState::Review
+                                               : ThreadState::Done;
     for (const auto& p : card.parts) v.chips.push_back(chip(p));
     if (!card.provider.empty()) v.harness = harnessLabel(card.provider, card.model);
     return v;
@@ -345,16 +368,42 @@ void WorkbenchModel::apply(const Event& event, const std::string& time) {
             starting.id = *posted->message.agent;
             starting.name = "Starting an agent";
             e.card = cardFrom(starting);
+            if (std::none_of(threads_.begin(), threads_.end(), [&](const AgentCardView& t) { return t.id == starting.id; }))
+                keepThread(*e.card);
         }
         chat_.push_back(std::move(e));
         touchChat();
     } else if (const auto* upd = std::get_if<AgentUpdated>(&event)) {
+        if (upd->card.coordinator) {
+            // An older bridge names the chat as the agent of its own replies: that is not a thread.
+            const auto id = upd->card.id;
+            std::erase_if(threads_, [&](const AgentCardView& t) { return t.id == id; });
+            bool changed = false;
+            for (auto& e : chat_)
+                if (e.card && e.card->id == id) {
+                    e.card.reset();
+                    changed = true;
+                }
+            if (changed) touchChat();
+            return;
+        }
+        const AgentCardView card = cardFrom(upd->card);
+        keepThread(card);
+        bool shown = false;
         for (auto& e : chat_)
-            if (e.card && e.card->id == upd->card.id) {
-                e.card = cardFrom(upd->card);
-                touchChat();
-                return;
+            if (e.card && e.card->id == card.id) {
+                e.card = card;
+                shown = true;
             }
+        if (!shown) {
+            // A thread the chat did not announce (a comment's, or one the coordinator started): grouped at the end.
+            ChatEntry e;
+            e.kind = ChatEntry::Kind::Thread;
+            e.time = time;
+            e.card = card;
+            chat_.push_back(std::move(e));
+        }
+        touchChat();
     } else if (const auto* rev = std::get_if<RevisionSaved>(&event)) {
         project_.revision = rev->revision;
         ChatEntry d;

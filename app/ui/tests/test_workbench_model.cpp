@@ -154,6 +154,48 @@ TEST_CASE("workbench model: sending a message starts an agent whose card follows
     CHECK_FALSE(m.compose("   ", "11:01").ok());
 }
 
+TEST_CASE("workbench model: threads are grouped in the chat and listed by what needs the person") {
+    WorkbenchModel m(rover());
+    auto card = [](const std::string& id, AgentState st) {
+        AgentCard c;
+        c.id = AgentId(id);
+        c.name = id;
+        c.state = st;
+        return c;
+    };
+    // The chat's own replies name it as their agent: never a thread.
+    m.apply(ChatPosted{{"Claude", "Two jobs, two threads.", AgentId("chat")}}, "11:00");
+    auto chat = card("chat", AgentState::Working);
+    chat.coordinator = true;
+    m.apply(AgentUpdated{chat}, "11:00");
+    CHECK(m.threads().empty());
+    CHECK_FALSE(m.chat().back().card);
+
+    auto lid = card("lid", AgentState::Working);
+    lid.pendingApproval = ApprovalRequest{"req-1", "Run the slicer?"};
+    m.apply(AgentUpdated{lid}, "11:01");  // a comment's agent: the chat did not announce it
+    m.apply(AgentUpdated{card("usb", AgentState::Working)}, "11:01");
+    auto wheels = card("wheels", AgentState::Done);
+    wheels.revision = 14;
+    m.apply(AgentUpdated{wheels}, "11:02");
+    m.apply(AgentUpdated{card("tilt", AgentState::Done)}, "11:02");
+
+    REQUIRE(m.threads().size() == 4);
+    CHECK(m.threadsIn(ThreadState::Waiting) == 1);
+    CHECK(m.threads()[0].approval->requestId == "req-1");
+    CHECK(m.threadsIn(ThreadState::Working) == 1);
+    CHECK(m.threadsIn(ThreadState::Review) == 1);
+    CHECK(m.threadsIn(ThreadState::Done) == 1);
+    CHECK(m.chat().back().kind == ChatEntry::Kind::Thread);
+
+    m.apply(AgentUpdated{card("lid", AgentState::Done)}, "11:03");  // answered and finished: one group, updated
+    CHECK(m.threads().size() == 4);
+    CHECK(m.threadsIn(ThreadState::Waiting) == 0);
+    int lidGroups = 0;
+    for (const auto& e : m.chat()) lidGroups += e.card && e.card->id.value == "lid";
+    CHECK(lidGroups == 1);
+}
+
 TEST_CASE("workbench model: the harness choice follows what is ready") {
     WorkbenchModel m(rover());
     fakes::FakeAgentClient fresh(m.project(), false, fakes::FakeAgentClient::Harnesses::Fresh);
