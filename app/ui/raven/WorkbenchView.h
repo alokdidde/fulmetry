@@ -65,6 +65,8 @@ public:
     void setTrayOpen(bool open);
     void setMenuOpen(bool open);
     void send();
+    void sendText(const std::string& text);  // as typing it into the composer and pressing Send
+    void showThreads(bool threads) { setDockTab(threads); }
     // Harnesses: the onboarding screen (connect, install, sign in) and the picker under the composer.
     // `select` opens the screen on that harness ("registry" for the ACP registry search).
     void setOnboardOpen(bool open, const std::string& select = {});
@@ -137,7 +139,14 @@ private:
     Rid chip(Rid parent, const Chip& c);
     Rid closeButton(Rid parent, std::function<void()> onClick);
     void chatEntry(Rid list, const ChatEntry& e);
-    void agentCard(Rid parent, const AgentCardView& card);
+    void agentCard(Rid parent, const AgentCardView& card);  // a thread's output, grouped under its name
+    Rid progress(Rid parent, const AgentCardView& card);   // moving dots while it works, else a status dot
+    void buildDockTabs();
+    void buildThreads();
+    void threadRow(Rid list, const AgentCardView& card);
+    void answer(const AgentCardView& card, ApprovalDecision decision);
+    void setDockTab(bool threads);
+    void animateDots(double t);
     std::string now() const;
 
     WorkbenchModel& model_;
@@ -154,6 +163,9 @@ private:
     int scrollFrames_ = 0;
     std::vector<Rid> tabWidgets_;
     std::map<std::string, Rid> chatChips_;  // part id -> its first chip in the chat
+    bool threadsTab_ = false;               // the dock shows the Threads tab, not the project's chat
+    std::vector<Rid> dots_;                 // three per working thread, in the chat and the Threads tab
+    int dotPhase_ = -1;
     std::vector<std::function<void()>> queue_;
     std::map<std::string, std::pair<float, float>> anchors_;
     PinLocator pinLocator_;

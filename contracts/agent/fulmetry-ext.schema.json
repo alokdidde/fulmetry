@@ -124,6 +124,7 @@
         "model": { "$ref": "#/$defs/model" },
         "branch": { "type": "string" },
         "worktreePath": { "type": "string" },
+        "role": { "const": "chat", "description": "Set on the project chat's own thread; the app does not list it as a thread" },
         "revision": { "type": "integer", "minimum": 1, "description": "Number of the revision its work was saved as" }
       }
     },

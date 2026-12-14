@@ -58,6 +58,7 @@ struct AgentCard {
     std::string branch;                               // branch of its worktree
     std::string worktreePath;
     std::optional<int> revision;                      // number of the revision its work was saved as
+    bool coordinator = false;                         // the project chat itself (role "chat"), not a thread
 };
 // agentUpdated.state on the wire: starting, working, waiting, stopped, done or failed.
 inline const char* agentWireState(const AgentCard& card) {

@@ -82,6 +82,7 @@ AgentCard toCard(const json& e) {
     c.branch = s(e, "branch");
     c.worktreePath = s(e, "worktreePath");
     if (auto it = e.find("revision"); it != e.end() && it->is_number_integer()) c.revision = it->get<int>();
+    c.coordinator = s(e, "role") == "chat";
     return c;
 }
 
