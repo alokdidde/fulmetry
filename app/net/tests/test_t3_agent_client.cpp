@@ -128,6 +128,29 @@ TEST_CASE("chat and a comment reach the bridge and come back as events") {
     CHECK(got.cards.back().state == AgentState::Done);
 }
 
+TEST_CASE("opening another project keeps the connection and drops the last project's queued news") {
+    auto project = test::rover();
+    net::T3AgentClient client(project, FULMETRY_SOURCE_DIR "/fixtures/rover", fakeBridge());
+    REQUIRE(client.connect("t3://local").ok());
+    REQUIRE(client.sendChat(chatText("what is this?")).ok());
+    REQUIRE(client.reply(AgentId("chat"), "thanks").ok());  // the rover chat's working card is now queued
+
+    auto other = project;
+    other.name = "Lamp";
+    REQUIRE(client.openProject(other, "/projects/lamp").ok());
+    CHECK(client.connected());
+
+    EventBus bus;
+    auto got = drain(client, bus);
+    CHECK(got.cards.empty());
+    CHECK(got.chat.empty());
+    REQUIRE(client.sendChat(chatText("a desk lamp")).ok());
+    REQUIRE(client.reply(AgentId("chat"), "go on").ok());
+    got = drain(client, bus);
+    REQUIRE(got.cards.size() == 1);
+    CHECK(got.cards[0].state == AgentState::Working);
+}
+
 TEST_CASE("an unsupported harness call fails with the bridge's code") {
     net::T3AgentClient client(test::rover(), FULMETRY_SOURCE_DIR "/fixtures/rover", fakeBridge());
     REQUIRE(client.connect("t3://local").ok());

@@ -260,6 +260,27 @@ Status T3AgentClient::connect(const std::string&) {
 
 bool T3AgentClient::connected() const { return impl_->connected; }
 
+Status T3AgentClient::openProject(const Project& project, const std::string& projectRoot) {
+    if (!impl_->connected) return Error{"not_connected", "connect first"};
+    {
+        std::lock_guard lock(impl_->mu);
+        impl_->project = project;
+        impl_->root = projectRoot;
+        impl_->comments.clear();
+        for (const auto& c : project.comments) impl_->comments[c.id.value] = c;
+        // Agent and chat news for the last project would land in this one.
+        std::erase_if(impl_->events, [](const json& e) {
+            const auto type = s(e, "type");
+            return type == "fulmetry.agentUpdated" || type == "fulmetry.chatPosted" || type == "fulmetry.commentUpdated";
+        });
+    }
+    auto sub = impl_->call("fulmetry.subscribe", {{"fulmetryExt", kFulmetryExtVersion},
+                                                  {"projectRoot", projectRoot},
+                                                  {"projectTitle", project.name}}, kStartTimeout);
+    if (!sub.ok()) return sub.error();
+    return Ok{};
+}
+
 Result<AgentStarted> T3AgentClient::startAgentForComment(const Comment& c, const std::optional<Image>& render,
                                                          const StartAgentOptions& options) {
     if (render) {

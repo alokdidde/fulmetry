@@ -26,6 +26,7 @@ HARNESSES = [
 ]
 
 agents = {}  # id -> card
+root = None  # the open project; agents of another one keep running, unseen
 
 
 def card(agent_id, state, step, **extra):
@@ -77,7 +78,7 @@ def handle(req):
     raise LookupError("unknown_method", method)
 
 
-send({"event": {"type": "fulmetry.ready", "fulmetryExt": 2}})
+send({"event": {"type": "fulmetry.ready", "fulmetryExt": 3}})
 print("a stray warning that is not a frame", flush=True)
 if os.environ.get("FAKE_BRIDGE") == "die":
     sys.exit(3)
@@ -85,6 +86,10 @@ for line in sys.stdin:
     if not line.strip():
         continue
     req = json.loads(line)
+    if req["method"] == "fulmetry.subscribe":
+        if root is not None and req["params"]["projectRoot"] != root:
+            agents.clear()
+        root = req["params"]["projectRoot"]
     advance()
     try:
         send({"id": req["id"], "result": handle(req)})
