@@ -214,4 +214,18 @@ TEST_CASE("high-key render: white background, coloured parts, red selection outl
     for (size_t i = 0; i < noSel->rgba.size(); i += 4)
         if (noSel->rgba[i] > 180 && noSel->rgba[i + 1] < 110 && noSel->rgba[i + 2] < 100) ++redPlain;
     CHECK(red > redPlain + 100);
+    // Orbited down to just above the ground, the top of the frame looks past the horizon: still pure white.
+    CameraState low = plain.camera();
+    const Vec3 back = low.eye - low.target;
+    const double reach = back.length();
+    low.eye = low.target + Vec3{back.x, back.y, 0} * (reach / std::hypot(back.x, back.y)) + Vec3{0, 0, 0.1 * reach};
+    plain.setCamera(low);
+    auto lowImg = plain.renderToImage(320, 200);
+    REQUIRE(lowImg.ok());
+    for (int x : {0, 160, 319}) {
+        const uint8_t* px = &lowImg->rgba[size_t(x) * 4];
+        CHECK(px[0] >= 252);
+        CHECK(px[1] >= 252);
+        CHECK(px[2] >= 252);
+    }
 }

@@ -178,7 +178,7 @@ struct WickedViewport::Impl {
     std::map<PartId, PartEntity> entities;
     wi::ecs::Entity ground = wi::ecs::INVALID_ENTITY, keyLight = wi::ecs::INVALID_ENTITY;
     std::vector<wi::ecs::Entity> props;
-    wi::graphics::Texture target, accum, mask[2], maskMSAA;
+    wi::graphics::Texture target, accum, mask[2], maskMSAA, sky, skyMSAA;
 
     ObjectId objectOf(const PartId& part) const {
         for (const auto& o : project.objects)
@@ -568,6 +568,9 @@ struct WickedViewport::Impl {
             desc.format = wi::graphics::Format::R16G16B16A16_FLOAT;  // running average of the soft-shadow frames
             if (!device->CreateTexture(&desc, nullptr, &accum)) return Error{"wicked_texture", "could not create accumulator"};
             desc.format = wi::graphics::Format::R8G8B8A8_UNORM;
+            // Sky mask: the fraction of each pixel where nothing was drawn, in rgb (alpha stays 1 for additive blending).
+            desc.clear.color[0] = desc.clear.color[1] = desc.clear.color[2] = 0.0f;
+            if (!device->CreateTexture(&desc, nullptr, &sky)) return Error{"wicked_texture", "could not create mask"};
             // Selection and hover masks: 1 where the part's user stencil matches, then edge-detected.
             desc.format = wi::graphics::Format::R8_UNORM;
             desc.clear.color[0] = 0;
@@ -578,6 +581,8 @@ struct WickedViewport::Impl {
                 desc.bind_flags = wi::graphics::BindFlag::RENDER_TARGET;
                 desc.layout = wi::graphics::ResourceState::RENDERTARGET;
                 if (!device->CreateTexture(&desc, nullptr, &maskMSAA)) return Error{"wicked_texture", "could not create mask"};
+                desc.format = wi::graphics::Format::R8G8B8A8_UNORM;
+                if (!device->CreateTexture(&desc, nullptr, &skyMSAA)) return Error{"wicked_texture", "could not create mask"};
             }
         }
         return Ok{};
@@ -599,30 +604,32 @@ struct WickedViewport::Impl {
         }
     }
 
-    void drawMask(int i, uint8_t stencilRef, wi::graphics::CommandList cmd) {
+    // Draws white into `out` where the stencil matches `stencilRef`, through `outMSAA` when the depth is multisampled.
+    void drawMask(const wi::graphics::Texture& out, const wi::graphics::Texture& outMSAA, uint8_t stencilRef,
+                  wi::image::STENCILREFMODE refMode, wi::graphics::CommandList cmd) {
         using namespace wi::graphics;
         auto* device = GetDevice();
         const Texture* ds = path->GetDepthStencil();
         std::vector<RenderPassImage> rp;
         if (path->getMSAASampleCount() > 1) {
-            rp.push_back(RenderPassImage::RenderTarget(&maskMSAA, RenderPassImage::LoadOp::CLEAR, RenderPassImage::StoreOp::DONTCARE));
-            rp.push_back(RenderPassImage::Resolve(&mask[i]));
+            rp.push_back(RenderPassImage::RenderTarget(&outMSAA, RenderPassImage::LoadOp::CLEAR, RenderPassImage::StoreOp::DONTCARE));
+            rp.push_back(RenderPassImage::Resolve(&out));
         } else {
-            rp.push_back(RenderPassImage::RenderTarget(&mask[i], RenderPassImage::LoadOp::CLEAR));
+            rp.push_back(RenderPassImage::RenderTarget(&out, RenderPassImage::LoadOp::CLEAR));
         }
         rp.push_back(RenderPassImage::DepthStencil(ds, RenderPassImage::LoadOp::LOAD, RenderPassImage::StoreOp::STORE,
                                                    ResourceState::DEPTHSTENCIL, ResourceState::DEPTHSTENCIL_READONLY,
                                                    ResourceState::DEPTHSTENCIL));
         device->RenderPassBegin(rp.data(), uint32_t(rp.size()), cmd);
         Viewport vp;
-        vp.width = float(mask[i].desc.width);
-        vp.height = float(mask[i].desc.height);
+        vp.width = float(out.desc.width);
+        vp.height = float(out.desc.height);
         device->BindViewports(1, &vp, cmd);
         wi::image::Params fx;
         fx.enableFullScreen();
         fx.stencilComp = wi::image::STENCILMODE_EQUAL;
         fx.stencilRef = stencilRef;
-        fx.stencilRefMode = wi::image::STENCILREFMODE_USER;
+        fx.stencilRefMode = refMode;
         wi::image::Draw(nullptr, fx, cmd);  // white
         device->RenderPassEnd(cmd);
     }
@@ -645,30 +652,17 @@ struct WickedViewport::Impl {
         Viewport vp;
         vp.width = float(target.desc.width);
         vp.height = float(target.desc.height);
-        const Texture* ds = path->GetDepthStencil();
-        const bool msaa = path->getMSAASampleCount() > 1;
         {
             RenderPassImage rp[] = {
                 RenderPassImage::RenderTarget(&accum, i == 0 ? RenderPassImage::LoadOp::CLEAR : RenderPassImage::LoadOp::LOAD),
-                RenderPassImage::DepthStencil(ds, RenderPassImage::LoadOp::LOAD, RenderPassImage::StoreOp::STORE,
-                                              ResourceState::DEPTHSTENCIL, ResourceState::DEPTHSTENCIL_READONLY,
-                                              ResourceState::DEPTHSTENCIL),
             };
-            // The 3D result is drawn only where geometry wrote stencil (the ground covers every view from above), so
-            // a low camera that sees the sky still gets a pure white background. With MSAA the depth buffer is
-            // multisampled and cannot back this single-sample target, so the test is skipped there.
-            device->RenderPassBegin(rp, msaa ? 1 : 2, cmd);
+            device->RenderPassBegin(rp, 1, cmd);
             device->BindViewports(1, &vp, cmd);
             wi::image::Params fx;
             fx.enableFullScreen();
             fx.blendFlag = i == 0 ? wi::enums::BLENDMODE_OPAQUE : wi::enums::BLENDMODE_ALPHA;
             fx.opacity = 1.0f / float(i + 1);
             fx.quality = wi::image::QUALITY_NEAREST;
-            if (!msaa) {
-                fx.stencilComp = wi::image::STENCILMODE_NOT;  // stencil != 0: something was drawn here
-                fx.stencilRef = wi::enums::STENCILREF_EMPTY;
-                fx.stencilRefMode = wi::image::STENCILREFMODE_ENGINE;
-            }
             wi::image::Draw(&path->GetRenderResult3D(), fx, cmd);
             device->RenderPassEnd(cmd);
         }
@@ -678,8 +672,10 @@ struct WickedViewport::Impl {
         }
 
         const bool sel = selected && visible(*selected), hov = hovered && visible(*hovered) && hovered != selected;
-        if (sel) drawMask(0, 1, cmd);
-        if (hov) drawMask(1, 2, cmd);
+        // Where no geometry wrote stencil the camera sees the grey sky past the ground's horizon: paint it white.
+        drawMask(sky, skyMSAA, wi::enums::STENCILREF_EMPTY, wi::image::STENCILREFMODE_ENGINE, cmd);
+        if (sel) drawMask(mask[0], maskMSAA, 1, wi::image::STENCILREFMODE_USER, cmd);
+        if (hov) drawMask(mask[1], maskMSAA, 2, wi::image::STENCILREFMODE_USER, cmd);
         RenderPassImage rp[] = {RenderPassImage::RenderTarget(&target, RenderPassImage::LoadOp::CLEAR)};
         device->RenderPassBegin(rp, 1, cmd);
         device->BindViewports(1, &vp, cmd);
@@ -688,6 +684,10 @@ struct WickedViewport::Impl {
         fx.blendFlag = wi::enums::BLENDMODE_OPAQUE;
         fx.quality = wi::image::QUALITY_NEAREST;
         wi::image::Draw(&accum, fx, cmd);
+        // Added, not blended over: MSAA already mixed the grey sky into edge pixels, so adding the sky fraction
+        // lifts those to white too (the target clamps), where alpha blending would leave a grey seam at the horizon.
+        fx.blendFlag = wi::enums::BLENDMODE_ADDITIVE;
+        wi::image::Draw(&sky, fx, cmd);
         wi::renderer::BindCommonResources(cmd);
         const float px = float(target.desc.height) / 800.0f;
         if (hov)
