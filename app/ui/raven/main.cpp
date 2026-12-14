@@ -354,6 +354,7 @@ int main(int argc, char** argv) {
     bool first = true;
     int status = 0;
     std::vector<Harness> harnessState;  // what was installed and signed in, kept when another project opens
+    std::unique_ptr<IAgentClient> agentOwned;
     while (true) {
         const bool home = next.empty();
         const bool isSample = !home && std::filesystem::path(next) == std::filesystem::path(o.sample);
@@ -426,16 +427,24 @@ int main(int argc, char** argv) {
             std::error_code ec;
             std::filesystem::create_directories(ao.projectRoot, ec);
         }
-        std::unique_ptr<IAgentClient> agentOwned = net::makeAgentClient(project.value(), ao);
-        // Only the fake (forced, or the fallback when T3 Code cannot start) keeps harness state here; the real
-        // client gets it from T3 Code.
-        auto* fake = dynamic_cast<fakes::FakeAgentClient*>(agentOwned.get());
-        if (fake && !harnessState.empty()) fake->restoreHarnesses(harnessState);
-        std::printf("agents: %s\n", fake ? "simulated" : "T3 Code");
-        if (o.cliAccounts) {
-            net::CliSignInOptions co;
-            if (fake) co.onReadyChanged = [fake](const std::string& id, bool ready) { fake->setHarnessReady(id, ready); };
-            agentOwned = std::make_unique<net::CliSignInClient>(std::move(agentOwned), std::move(co));
+        // One connection to T3 Code for the whole run: switching projects keeps the last project's agents
+        // working. A client that serves one project (the fake) is made again for each.
+        if (!agentOwned || !agentOwned->openProject(project.value(), ao.projectRoot).ok()) {
+            agentOwned.reset();
+            agentOwned = net::makeAgentClient(project.value(), ao);
+            // Only the fake (forced, or the fallback when T3 Code cannot start) keeps harness state here; the
+            // real client gets it from T3 Code.
+            auto* fake = dynamic_cast<fakes::FakeAgentClient*>(agentOwned.get());
+            if (fake && !harnessState.empty()) fake->restoreHarnesses(harnessState);
+            std::printf("agents: %s\n", fake ? "simulated" : "T3 Code");
+            if (o.cliAccounts) {
+                net::CliSignInOptions co;
+                if (fake)
+                    co.onReadyChanged = [fake](const std::string& id, bool ready) { fake->setHarnessReady(id, ready); };
+                agentOwned = std::make_unique<net::CliSignInClient>(std::move(agentOwned), std::move(co));
+            }
+        } else {
+            std::printf("agents: T3 Code, now on %s\n", ao.projectRoot.c_str());
         }
         IAgentClient& agent = *agentOwned;
         model.setPreferredChoice(loadChoice());

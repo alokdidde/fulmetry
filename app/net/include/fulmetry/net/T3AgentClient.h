@@ -19,6 +19,7 @@ public:
     // Starts the bridge and subscribes to the project. url is informational ("t3://local").
     Status connect(const std::string& url) override;
     bool connected() const override;
+    Status openProject(const Project& project, const std::string& projectRoot) override;
     Result<AgentStarted> startAgentForComment(const Comment& comment, const std::optional<Image>& render,
                                               const StartAgentOptions& options = {}) override;
     Result<AgentId> sendChat(const ChatRequest& request) override;

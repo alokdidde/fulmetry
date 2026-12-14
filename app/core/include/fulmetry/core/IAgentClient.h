@@ -14,7 +14,8 @@ namespace fulmetry {
 
 // Version of the fulmetry.* extension this header speaks (x-fulmetryExtVersion in the schema).
 // 2: provider is any T3 Code provider instance id, with an optional model, on comments and chat alike.
-inline constexpr int kFulmetryExtVersion = 2;
+// 3: fulmetry.subscribe again switches project on the same connection; fulmetry.projectsUpdated counts agents.
+inline constexpr int kFulmetryExtVersion = 3;
 // A comment's render: at most kMaxRenderSide pixels a side, and at most kMaxRenderPngBytes once encoded as PNG.
 // A larger render is refused with invalid_argument (side, or rgba size not width * height * 4) or render_too_large.
 inline constexpr int kMaxRenderSide = 2048;
@@ -68,6 +69,13 @@ public:
     virtual ~IAgentClient() = default;
     virtual Status connect(const std::string& url) = 0;
     virtual bool connected() const = 0;
+    // Shows another project's agents on this connection, leaving the last project's agents running.
+    // unsupported when the client cannot, and the caller makes a new client for that project instead.
+    virtual Status openProject(const Project& project, const std::string& projectRoot) {
+        (void)project;
+        (void)projectRoot;
+        return Error{"unsupported", "this agent client serves one project"};
+    }
     // A comment starts its own agent immediately (UI spec). The render shows the agent what was pointed at.
     // The same commandId twice returns the first answer and starts nothing.
     virtual Result<AgentStarted> startAgentForComment(const Comment& comment, const std::optional<Image>& render,

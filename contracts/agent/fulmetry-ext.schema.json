@@ -3,10 +3,10 @@
   "$id": "https://fulmetry.dev/agent/fulmetry-ext.schema.json",
   "title": "Fulmetry extensions to the T3 Code wire protocol",
   "description": "Effect RPC methods on T3 Code's /ws (a Request frame's tag is the method name, its payload the params) and the events the fulmetry.subscribe stream pushes. x-methods maps each method to its params and result. The client sends the extension version it speaks as fulmetryExt, both in T3's clientCapabilities query parameter and in fulmetry.subscribe; a server that does not speak it fails the subscribe.",
-  "x-fulmetryExtVersion": 2,
+  "x-fulmetryExtVersion": 3,
   "x-harnessSetup": "Harnesses (the onboarding screen and the picker in the chat input) use T3 Code's own methods, not this extension: subscribeServerConfig for the list (ServerProvider: instanceId, driver, installed, auth, status, models), provider.install.start/subscribe/cancel/remove, provider.auth.start/subscribe/respond/cancel/logout, server.updateSettings (providerInstances: enable, add or remove an instance) and server.searchAcpRegistry/prepareAcpRegistryAgent for registry harnesses. provider below is a ServerProvider.instanceId and model one of its models[].slug.",
   "x-methods": {
-    "fulmetry.subscribe": { "params": "#/$defs/subscribe", "stream": "#/$defs/event" },
+    "fulmetry.subscribe": { "params": "#/$defs/subscribe", "stream": "#/$defs/event", "description": "Again on the same connection: switches the open project. Agents of the last one keep running; only the open project's agentUpdated, chatPosted and commentUpdated are sent" },
     "fulmetry.startAgentForComment": { "params": "#/$defs/startAgentForComment", "result": "#/$defs/agentStarted" },
     "fulmetry.sendChat": { "params": "#/$defs/sendChat", "result": "#/$defs/chatStarted" },
     "fulmetry.reply": { "params": "#/$defs/reply", "result": "#/$defs/empty" },
@@ -97,7 +97,8 @@
       "oneOf": [
         { "$ref": "#/$defs/agentUpdated" }, { "$ref": "#/$defs/chatPosted" }, { "$ref": "#/$defs/commentUpdated" },
         { "$ref": "#/$defs/revisionSaved" }, { "$ref": "#/$defs/checkUpdated" }, { "$ref": "#/$defs/jobProgress" },
-        { "$ref": "#/$defs/banner" }
+        { "$ref": "#/$defs/banner" },
+        { "$ref": "#/$defs/projectsUpdated" }
       ]
     },
     "agentUpdated": {
@@ -184,6 +185,16 @@
         "message": { "type": "string" },
         "done": { "type": "boolean" },
         "failed": { "type": "boolean", "description": "With done: the job ended in an error, message says why" }
+      }
+    },
+    "projectsUpdated": {
+      "type": "object", "required": ["type", "projects"],
+      "description": "Agents still running or waiting on the person, per project, for the project switcher. Projects with neither are left out; sent when the counts change",
+      "properties": {
+        "type": { "const": "fulmetry.projectsUpdated" },
+        "projects": { "type": "array", "items": { "type": "object", "required": ["projectRoot", "working", "waiting"],
+          "properties": { "projectRoot": { "type": "string" }, "working": { "type": "integer", "minimum": 0 },
+                          "waiting": { "type": "integer", "minimum": 0 } } } }
       }
     },
     "banner": {
