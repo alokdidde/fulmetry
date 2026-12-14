@@ -124,9 +124,12 @@ struct Harness {
     HarnessSetup setup;
 };
 struct HarnessesUpdated { std::vector<Harness> harnesses; };
+// The whole conversation of a thread the app watches (IAgentClient::watchThread), sent again when it changes.
+struct ThreadMessages { AgentId agent; std::vector<ChatMessage> messages; };
 
 using Event = std::variant<SelectionChanged, HoverChanged, ViewModeChanged, CommentPosted, CommentUpdated,
-                           RevisionSaved, CheckUpdated, JobProgress, AgentUpdated, ChatPosted, Banner, HarnessesUpdated>;
+                           RevisionSaved, CheckUpdated, JobProgress, AgentUpdated, ChatPosted, Banner, HarnessesUpdated,
+                           ThreadMessages>;
 
 // Producers may publish from any thread; drain() delivers on the caller's (UI) thread, in order.
 class EventBus {

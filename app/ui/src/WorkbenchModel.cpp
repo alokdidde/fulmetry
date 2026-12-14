@@ -269,6 +269,37 @@ void WorkbenchModel::keepThread(const AgentCardView& card) {
     threads_.push_back(card);
 }
 
+const AgentCardView* WorkbenchModel::thread(const AgentId& id) const {
+    for (const auto& t : threads_)
+        if (t.id == id) return &t;
+    return nullptr;
+}
+
+std::vector<AgentId> WorkbenchModel::openPane(const AgentId& id, size_t room) {
+    std::erase(panes_, id);
+    panes_.insert(panes_.begin(), id);
+    std::vector<AgentId> closed;
+    while (panes_.size() > std::max<size_t>(room, 1)) {
+        closed.push_back(panes_.back());
+        conversations_.erase(panes_.back().value);
+        panes_.pop_back();
+    }
+    touchChat();
+    return closed;
+}
+
+void WorkbenchModel::closePane(const AgentId& id) {
+    std::erase(panes_, id);
+    conversations_.erase(id.value);
+    touchChat();
+}
+
+const std::vector<ChatMessage>& WorkbenchModel::conversation(const AgentId& id) const {
+    static const std::vector<ChatMessage> none;
+    auto it = conversations_.find(id.value);
+    return it == conversations_.end() ? none : it->second;
+}
+
 int WorkbenchModel::threadsIn(ThreadState state) const {
     return static_cast<int>(std::count_if(threads_.begin(), threads_.end(), [&](const AgentCardView& t) { return t.state == state; }));
 }
@@ -403,6 +434,10 @@ void WorkbenchModel::apply(const Event& event, const std::string& time) {
             e.card = card;
             chat_.push_back(std::move(e));
         }
+        touchChat();
+    } else if (const auto* tm = std::get_if<ThreadMessages>(&event)) {
+        if (std::find(panes_.begin(), panes_.end(), tm->agent) == panes_.end()) return;  // closed meanwhile
+        conversations_[tm->agent.value] = tm->messages;
         touchChat();
     } else if (const auto* rev = std::get_if<RevisionSaved>(&event)) {
         project_.revision = rev->revision;

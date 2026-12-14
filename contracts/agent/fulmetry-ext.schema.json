@@ -3,13 +3,14 @@
   "$id": "https://fulmetry.dev/agent/fulmetry-ext.schema.json",
   "title": "Fulmetry extensions to the T3 Code wire protocol",
   "description": "Effect RPC methods on T3 Code's /ws (a Request frame's tag is the method name, its payload the params) and the events the fulmetry.subscribe stream pushes. x-methods maps each method to its params and result. The client sends the extension version it speaks as fulmetryExt, both in T3's clientCapabilities query parameter and in fulmetry.subscribe; a server that does not speak it fails the subscribe.",
-  "x-fulmetryExtVersion": 3,
+  "x-fulmetryExtVersion": 4,
   "x-harnessSetup": "Harnesses (the onboarding screen and the picker in the chat input) use T3 Code's own methods, not this extension: subscribeServerConfig for the list (ServerProvider: instanceId, driver, installed, auth, status, models), provider.install.start/subscribe/cancel/remove, provider.auth.start/subscribe/respond/cancel/logout, server.updateSettings (providerInstances: enable, add or remove an instance) and server.searchAcpRegistry/prepareAcpRegistryAgent for registry harnesses. provider below is a ServerProvider.instanceId and model one of its models[].slug.",
   "x-methods": {
     "fulmetry.subscribe": { "params": "#/$defs/subscribe", "stream": "#/$defs/event", "description": "Again on the same connection: switches the open project. Agents of the last one keep running; only the open project's agentUpdated, chatPosted and commentUpdated are sent" },
     "fulmetry.startAgentForComment": { "params": "#/$defs/startAgentForComment", "result": "#/$defs/agentStarted" },
     "fulmetry.sendChat": { "params": "#/$defs/sendChat", "result": "#/$defs/chatStarted" },
     "fulmetry.reply": { "params": "#/$defs/reply", "result": "#/$defs/empty" },
+    "fulmetry.watchThread": { "params": "#/$defs/watchThread", "result": "#/$defs/empty" },
     "fulmetry.respondToApproval": { "params": "#/$defs/respondToApproval", "result": "#/$defs/empty" },
     "fulmetry.stopAgent": { "params": "#/$defs/stopAgent", "result": "#/$defs/empty" }
   },
@@ -80,6 +81,11 @@
       "description": "A new message on the agent's thread, in the same worktree; restarts the agent",
       "properties": { "agentId": { "$ref": "#/$defs/agentId" }, "text": { "type": "string", "minLength": 1 } }
     },
+    "watchThread": {
+      "type": "object", "required": ["agentId"],
+      "description": "Start (watch true, the default) or stop sending threadMessages for a thread open in a pane. Cleared when the project changes",
+      "properties": { "agentId": { "$ref": "#/$defs/agentId" }, "watch": { "type": "boolean" } }
+    },
     "respondToApproval": {
       "type": "object", "required": ["agentId", "requestId", "decision"],
       "properties": {
@@ -98,7 +104,8 @@
         { "$ref": "#/$defs/agentUpdated" }, { "$ref": "#/$defs/chatPosted" }, { "$ref": "#/$defs/commentUpdated" },
         { "$ref": "#/$defs/revisionSaved" }, { "$ref": "#/$defs/checkUpdated" }, { "$ref": "#/$defs/jobProgress" },
         { "$ref": "#/$defs/banner" },
-        { "$ref": "#/$defs/projectsUpdated" }
+        { "$ref": "#/$defs/projectsUpdated" },
+        { "$ref": "#/$defs/threadMessages" }
       ]
     },
     "agentUpdated": {
@@ -186,6 +193,16 @@
         "message": { "type": "string" },
         "done": { "type": "boolean" },
         "failed": { "type": "boolean", "description": "With done: the job ended in an error, message says why" }
+      }
+    },
+    "threadMessages": {
+      "type": "object", "required": ["type", "agentId", "messages"],
+      "description": "The whole conversation of a watched thread, without working steps; sent on watch and when it changes",
+      "properties": {
+        "type": { "const": "fulmetry.threadMessages" },
+        "agentId": { "$ref": "#/$defs/agentId" },
+        "messages": { "type": "array", "items": { "type": "object", "required": ["author", "text"],
+          "properties": { "author": { "enum": ["you", "agent"] }, "text": { "type": "string" } } } }
       }
     },
     "projectsUpdated": {

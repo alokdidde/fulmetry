@@ -152,19 +152,15 @@ void WorkbenchView::bindStatic() {
 
 void WorkbenchView::setChatLeft(bool left) {
     chatLeft_ = left;
-    Rid root = find("root"), chat = find("chat"), ruleW = find("chat.rule"), stage = find("stage.area");
-    Rwidget_remove_child(root, chat);
-    Rwidget_remove_child(root, ruleW);
-    Rwidget_remove_child(root, stage);
-    if (left) {
-        Rwidget_add_child(root, chat);
-        Rwidget_add_child(root, ruleW);
-        Rwidget_add_child(root, stage);
-    } else {
-        Rwidget_add_child(root, stage);
-        Rwidget_add_child(root, ruleW);
-        Rwidget_add_child(root, chat);
-    }
+    Rid root = find("root"), chat = find("chat"), ruleW = find("chat.rule"), stage = find("stage.area"),
+        panes = find("panes");
+    for (Rid w : {chat, ruleW, panes, stage}) Rwidget_remove_child(root, w);
+    // Thread panes sit between the chat and the stage on either side.
+    const Rid order[] = {chat, ruleW, panes, stage};
+    if (left)
+        for (Rid w : order) Rwidget_add_child(root, w);
+    else
+        for (auto it = std::rbegin(order); it != std::rend(order); ++it) Rwidget_add_child(root, *it);
     Rslot_set_fill(stage, 1);
     Rid side = find("chat.side");
     if (side != R_INVALID_ID && Rwidget_get_child_count(side) > 0)
@@ -276,10 +272,22 @@ void WorkbenchView::update(double t) {
     sync();
     placePin();
     animateDots(t);
+    // Thread panes narrow the stage: the totals and the mouse hint give way before they would cover the tabs and Actions.
+    {
+        float x, y, w, h;
+        Rwidget_get_rect(find("stage.area"), &x, &y, &w, &h);
+        const bool fits = w >= 1080;
+        if (fits != totalsShown_) {
+            totalsShown_ = fits;
+            Rwidget_set_visibility(find("totals"), fits ? R_VISIBLE : R_COLLAPSED);
+            Rwidget_set_visibility(find("hint"), fits ? R_VISIBLE : R_COLLAPSED);
+        }
+    }
     // a freshly built chat lays out over a frame or two; keep the newest message in view meanwhile
     if (scrollFrames_ > 0) {
         --scrollFrames_;
         Rscroll_box_scroll_to_end(find("messages"));
+        for (const auto& [id, scroll] : paneScrolls_) Rscroll_box_scroll_to_end(scroll);
     }
 }
 
@@ -307,6 +315,7 @@ void WorkbenchView::sync() {
         buildChat();
         buildThreads();
         buildDockTabs();
+        buildPanes();
     }
     if (model_.harnessVersion() != shownHarness_) {
         buildHarnessChip();
@@ -806,6 +815,7 @@ void WorkbenchView::agentCard(Rid parent, const AgentCardView& card) {
     Rslot_set_valign(progress(top, card), R_VALIGN_CENTER);
     Rid title = label(top, card.title, fonts_.semibold, 13, kInk);
     Rslot_set_valign(title, R_VALIGN_CENTER);
+    onClick(top, [this, id = card.id] { post([this, id] { openThread(id); }); }, {kHud, kHud2, 1, 1, true});
     const std::string step = card.state == ThreadState::Waiting ? "Waiting on you"
                              : card.state == ThreadState::Review ? "Ready for review"
                                                                  : card.status;
@@ -853,7 +863,7 @@ void WorkbenchView::threadRow(Rid list, const AgentCardView& card) {
         button(row, "Allow", true, [this, card] { answer(card, ApprovalDecision::Accept); });
         button(row, "Not now", false, [this, card] { answer(card, ApprovalDecision::Decline); });
     }
-    onClick(b, [] {}, {kHud, kHud2, 1, 1, true});
+    onClick(b, [this, id = card.id] { post([this, id] { openThread(id); }); }, {kHud, kHud2, 1, 1, true});
 }
 
 void WorkbenchView::buildThreads() {
@@ -878,6 +888,135 @@ void WorkbenchView::buildThreads() {
             if (it->state == state) threadRow(list, *it);
     }
     if (!any) wrapLabel(list, "No threads yet. Ask for something in the chat, or comment on a part.", fonts_.regular, 13, kMute);
+}
+
+namespace {
+constexpr float kPaneWidth = 360, kStageMin = 520;
+}
+
+void WorkbenchView::openThread(const AgentId& id) {
+    if (!model_.thread(id)) return;
+    float x, y, w, h;
+    Rwidget_get_rect(find("root"), &x, &y, &w, &h);
+    float chatW, cy;
+    Rwidget_get_rect(find("chat"), &x, &cy, &chatW, &h);
+    const size_t room = static_cast<size_t>(std::max(1.0f, (w - chatW - 1 - kStageMin) / (kPaneWidth + 1)));
+    for (const auto& gone : model_.openPane(id, room))
+        if (agent_) agent_->watchThread(gone, false);
+    const Status st = agent_ ? agent_->watchThread(id, true) : Status{Ok{}};
+    std::printf("thread pane: %s (%zu open, room %zu)%s\n", id.value.c_str(), model_.panes().size(), room,
+                st.ok() ? "" : (" conversation unavailable: " + st.error().message).c_str());
+    std::fflush(stdout);
+}
+
+void WorkbenchView::closeThread(const AgentId& id) {
+    if (agent_) agent_->watchThread(id, false);
+    model_.closePane(id);
+    paneShown_.erase(id.value);
+    std::printf("thread pane closed: %s\n", id.value.c_str());
+    std::fflush(stdout);
+}
+
+void WorkbenchView::replyIn(const AgentId& id) {
+    auto it = paneInputs_.find(id.value);
+    if (it == paneInputs_.end()) return;
+    const char* raw = Rtext_input_get_text(it->second);
+    const std::string text = raw ? raw : "";
+    if (text.find_first_not_of(" \t\n") == std::string::npos) return;
+    Rtext_input_set_text(it->second, "");
+    const Status st = agent_ ? agent_->reply(id, text) : Status{Ok{}};
+    std::printf("reply %s: \"%s\"%s\n", id.value.c_str(), text.c_str(),
+                st.ok() ? "" : (" refused: " + st.error().message).c_str());
+    std::fflush(stdout);
+}
+
+void WorkbenchView::buildPanes() {
+    Rid host = find("panes");
+    if (host == R_INVALID_ID) return;
+    // A rebuild keeps what was typed in each reply field.
+    std::map<std::string, std::string> drafts;
+    for (const auto& [id, input] : paneInputs_)
+        if (const char* t = Rtext_input_get_text(input); t && *t) drafts[id] = t;
+    Rwidget_clear_children(host);
+    paneInputs_.clear();
+    paneScrolls_.clear();
+    // Newest nearest the chat: the chat sits after the panes when docked right, before them when docked left.
+    std::vector<AgentId> order = model_.panes();
+    if (!chatLeft_) std::reverse(order.begin(), order.end());
+    for (const auto& id : order) pane(host, id);
+    for (const auto& [id, text] : drafts)
+        if (auto it = paneInputs_.find(id); it != paneInputs_.end()) Rtext_input_set_text(it->second, text.c_str());
+}
+
+void WorkbenchView::pane(Rid host, const AgentId& id) {
+    const AgentCardView* card = model_.thread(id);
+    if (!card) return;
+    if (chatLeft_) rule(host, true);
+    Rid p = border(host, kHud, 1, 0, 0, 0);
+    Rwidget_set_size(p, kPaneWidth, -1);
+    if (!chatLeft_) rule(host, true);
+    Rid col = vbox(p, 0);
+
+    Rid head = hbox(col, 8);
+    Rslot_set_padding(head, 14, 12, 10, 11);
+    Rslot_set_valign(progress(head, *card), R_VALIGN_CENTER);
+    Rid titles = vbox(head, 1);
+    Rslot_set_fill(titles, 1);
+    label(titles, clamp(card->title, 34), fonts_.semibold, 13.5f, kInk);
+    const std::string step = card->state == ThreadState::Waiting  ? "Waiting on you"
+                             : card->state == ThreadState::Review ? "Ready for review"
+                                                                  : card->status;
+    label(titles, clamp(step + (card->harness.empty() ? "" : " \xC2\xB7 " + card->harness), 46), fonts_.regular, 11.5f,
+          kMute);
+    Rslot_set_valign(closeButton(head, [this, id] { post([this, id] { closeThread(id); }); }), R_VALIGN_CENTER);
+    rule(col, false);
+
+    Rid scroll = Rwidget_add_child(col, Rwidget_create(R_WIDGET_SCROLL_BOX));
+    Rslot_set_fill(scroll, 1);
+    Rid list = vbox(scroll, 14);
+    Rslot_set_padding(list, 14, 14, 14, 14);
+    paneScrolls_[id.value] = scroll;
+    const auto& messages = model_.conversation(id);
+    const std::string agentName = card->harness.empty() ? "Agent" : card->harness.substr(0, card->harness.find(" \xC2\xB7"));
+    if (messages.empty()) wrapLabel(list, "Loading the conversation\xE2\x80\xA6", fonts_.regular, 13, kMute);
+    for (const auto& m : messages) {
+        const bool you = m.author == "You";
+        Rid msg = vbox(list, 4);
+        label(msg, you ? "You" : agentName, fonts_.semibold, 12.5f, you ? kInk : kRun);
+        Rid t = wrapLabel(msg, m.text, fonts_.regular, 13.5f, kBody);
+        Rlabel_set_selectable(t, R_TRUE);
+    }
+    if (card->approval) {
+        Rid ask = vbox(list, 6);
+        wrapLabel(ask, card->approval->title, fonts_.semibold, 13, kInk);
+        Rid row = hbox(ask, 6);
+        const AgentCardView c = *card;
+        button(row, "Allow", true, [this, c] { answer(c, ApprovalDecision::Accept); });
+        button(row, "Not now", false, [this, c] { answer(c, ApprovalDecision::Decline); });
+    }
+    if (card->state == ThreadState::Working) {
+        Rid working = hbox(list, 7);
+        Rslot_set_valign(progress(working, *card), R_VALIGN_CENTER);
+        label(working, card->status, fonts_.regular, 12, kMute);
+    }
+    if (paneShown_[id.value] != messages.size()) {
+        paneShown_[id.value] = messages.size();
+        scrollFrames_ = std::max(scrollFrames_, 3);
+    }
+
+    rule(col, false);
+    Rid area = vbox(col, 0);
+    Rslot_set_padding(area, 12, 10, 12, 12);
+    Rid frame = border(area, kHud2, 1, 6, 10, 5);
+    outline(frame, kLine);
+    Rid row = hbox(frame, 8);
+    Rid input = Rwidget_add_child(row, Rwidget_create(R_WIDGET_TEXT_INPUT));
+    Rwidget_set_class(input, "composer");
+    Rtext_input_set_placeholder(input, ("Reply to " + clamp(card->title, 22)).c_str());
+    Rslot_set_fill(input, 1);
+    Rslot_set_valign(input, R_VALIGN_CENTER);
+    paneInputs_[id.value] = input;
+    Rslot_set_valign(button(row, "Reply", true, [this, id] { post([this, id] { replyIn(id); }); }), R_VALIGN_CENTER);
 }
 
 void WorkbenchView::buildDockTabs() {

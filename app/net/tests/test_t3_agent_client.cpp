@@ -35,6 +35,7 @@ struct Collected {
     std::vector<Comment> comments;
     std::vector<std::string> banners;
     std::vector<std::vector<Harness>> harnessLists;
+    std::vector<ThreadMessages> conversations;
 };
 
 // The fake bridge writes a request's events before its answer, so once a call returns its events are queued.
@@ -46,6 +47,7 @@ Collected drain(IAgentClient& client, EventBus& bus) {
         if (auto* c = std::get_if<CommentUpdated>(&e)) got.comments.push_back(c->comment);
         if (auto* b = std::get_if<Banner>(&e)) got.banners.push_back(b->text);
         if (auto* h = std::get_if<HarnessesUpdated>(&e)) got.harnessLists.push_back(h->harnesses);
+        if (auto* t = std::get_if<ThreadMessages>(&e)) got.conversations.push_back(*t);
     });
     client.poll(bus);
     bus.drain();
@@ -116,8 +118,14 @@ TEST_CASE("chat and a comment reach the bridge and come back as events") {
     auto refused = client.startAgentForComment(c, std::nullopt, onClaude);
     REQUIRE_FALSE(refused.ok());
     CHECK(refused.error().code == "harness_not_ready");
+    REQUIRE(client.watchThread(started.value().agent, true).ok());
 
     auto got = drain(client, bus);
+    REQUIRE(got.conversations.size() == 1);
+    CHECK(got.conversations[0].agent.value == "thread-cmt:9");
+    REQUIRE(got.conversations[0].messages.size() == 2);
+    CHECK(got.conversations[0].messages[0].author == "You");
+    CHECK(got.conversations[0].messages[1].author == "Agent");
     REQUIRE(got.harnessLists.size() == 1);
     REQUIRE(got.chat.size() == 1);
     CHECK(got.chat[0].author == "Raven");

@@ -21,7 +21,8 @@
 // and Claude Code and Codex are the real ones: installed, signed in and out through their own CLIs (CliSignIn).
 // --cli-accounts does that with --harnesses too.
 // --do runs a harness command once the window is up, as its button would (WorkbenchView::harnessCommand), e.g.
-// --do signin:codex. --do send:<text> sends a chat message; --do tab:threads opens the Threads tab. The chosen harness and model are kept in settings.json under FULMETRY_CONFIG_DIR, else
+// --do signin:codex. --do send:<text> sends a chat message; --do tab:threads opens the Threads tab;
+// --do open:<n> opens the nth newest thread in a pane. The chosen harness and model are kept in settings.json under FULMETRY_CONFIG_DIR, else
 // $XDG_CONFIG_HOME/fulmetry or ~/.config/fulmetry (%APPDATA%\Fulmetry on Windows).
 // Simulate (the button, or --simulate at start) drives the object in a room: fixtures/rover/sim/living-room.json by
 // default, on MuJoCo when this build has it (FULMETRY_WITH_MUJOCO), else on the kinematic fake. --sim-seconds steps
@@ -352,6 +353,7 @@ int main(int argc, char** argv) {
     // No --project: the home screen, over an empty workbench, until a project is made or opened there.
     std::string next = o.project == "sample" ? o.sample : o.project;
     bool first = true;
+    std::vector<std::shared_ptr<std::function<void(int)>>> deferred;  // --do open: steps, kept for the run
     int status = 0;
     std::vector<Harness> harnessState;  // what was installed and signed in, kept when another project opens
     std::unique_ptr<IAgentClient> agentOwned;
@@ -531,6 +533,20 @@ int main(int argc, char** argv) {
                     if (cmd.rfind("create:", 0) == 0) view.post([&view, idea = cmd.substr(7)] { view.createProject(idea); });
                     else if (cmd.rfind("send:", 0) == 0) view.post([&view, text = cmd.substr(5)] { view.sendText(text); });
                     else if (cmd == "tab:threads") view.post([&view] { view.showThreads(true); });
+                    else if (cmd.rfind("open:", 0) == 0) {
+                        // A few seconds of frames later, once sent messages have their threads and the window its layout.
+                        auto step = std::make_shared<std::function<void(int)>>();
+                        *step = [&view, n = std::atoi(cmd.c_str() + 5), weak = std::weak_ptr(step)](int left) {
+                            if (left > 0) {
+                                view.post([s = weak.lock(), left] { if (s) (*s)(left - 1); });
+                                return;
+                            }
+                            const auto& all = view.model().threads();  // open:1 is the newest thread
+                            if (n >= 1 && size_t(n) <= all.size()) view.openThread(all[all.size() - n].id);
+                        };
+                        deferred.push_back(step);
+                        view.post([step] { (*step)(150); });
+                    }
                     else if (!view.harnessCommand(cmd)) std::fprintf(stderr, "harness command %s failed\n", cmd.c_str());
                 if (o.open == "onboard" || !o.onboard.empty()) view.setOnboardOpen(true, o.onboard);
                 if (o.open == "picker") view.setPickerOpen(true);

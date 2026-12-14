@@ -15,7 +15,7 @@ namespace fulmetry {
 // Version of the fulmetry.* extension this header speaks (x-fulmetryExtVersion in the schema).
 // 2: provider is any T3 Code provider instance id, with an optional model, on comments and chat alike.
 // 3: fulmetry.subscribe again switches project on the same connection; fulmetry.projectsUpdated counts agents.
-inline constexpr int kFulmetryExtVersion = 3;
+inline constexpr int kFulmetryExtVersion = 4;
 // A comment's render: at most kMaxRenderSide pixels a side, and at most kMaxRenderPngBytes once encoded as PNG.
 // A larger render is refused with invalid_argument (side, or rgba size not width * height * 4) or render_too_large.
 inline constexpr int kMaxRenderSide = 2048;
@@ -86,6 +86,12 @@ public:
     virtual Status reply(const AgentId& agent, const std::string& text) = 0;
     // Answers the agent's pendingApproval. not_found for an unknown agent or a request it is not waiting on.
     virtual Status respondToApproval(const AgentId& agent, const std::string& requestId, ApprovalDecision decision) = 0;
+    // Sends ThreadMessages for the agent now and whenever its conversation changes, until unwatched.
+    virtual Status watchThread(const AgentId& agent, bool watch) {
+        (void)agent;
+        (void)watch;
+        return Error{"unsupported", "this agent client cannot show a thread's conversation"};
+    }
     // Interrupts the agent; it ends Failed with stopped set, and its comment is not resolved.
     virtual Status stopAgent(const AgentId& agent) = 0;
     // ---- Harnesses: the agent runtimes T3 Code drives (its provider instances). The real client maps these to
@@ -106,7 +112,7 @@ public:
     virtual Status removeHarness(const std::string& harness) = 0;
 
     // Pump network I/O; publishes AgentUpdated, ChatPosted, CommentUpdated, RevisionSaved, CheckUpdated,
-    // JobProgress, Banner and HarnessesUpdated.
+    // JobProgress, Banner, HarnessesUpdated and ThreadMessages.
     virtual void poll(EventBus& bus) = 0;
 };
 

@@ -67,6 +67,9 @@ public:
     void send();
     void sendText(const std::string& text);  // as typing it into the composer and pressing Send
     void showThreads(bool threads) { setDockTab(threads); }
+    // Opens a thread in a pane beside the chat (as many as fit beside a usable stage) and follows its conversation.
+    void openThread(const AgentId& id);
+    void closeThread(const AgentId& id);
     // Harnesses: the onboarding screen (connect, install, sign in) and the picker under the composer.
     // `select` opens the screen on that harness ("registry" for the ACP registry search).
     void setOnboardOpen(bool open, const std::string& select = {});
@@ -144,6 +147,9 @@ private:
     void buildDockTabs();
     void buildThreads();
     void threadRow(Rid list, const AgentCardView& card);
+    void buildPanes();
+    void pane(Rid host, const AgentId& id);
+    void replyIn(const AgentId& id);
     void answer(const AgentCardView& card, ApprovalDecision decision);
     void setDockTab(bool threads);
     void animateDots(double t);
@@ -166,6 +172,10 @@ private:
     bool threadsTab_ = false;               // the dock shows the Threads tab, not the project's chat
     std::vector<Rid> dots_;                 // three per working thread, in the chat and the Threads tab
     int dotPhase_ = -1;
+    bool totalsShown_ = true;
+    std::map<std::string, Rid> paneInputs_;      // thread id -> its pane's reply field
+    std::map<std::string, Rid> paneScrolls_;     // thread id -> its pane's message list
+    std::map<std::string, size_t> paneShown_;    // thread id -> messages shown, to scroll on news
     std::vector<std::function<void()>> queue_;
     std::map<std::string, std::pair<float, float>> anchors_;
     PinLocator pinLocator_;
