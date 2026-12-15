@@ -426,6 +426,12 @@ void T3AgentClient::poll(EventBus& bus) {
                 for (const auto& msg : *m)
                     t.messages.push_back({s(msg, "author") == "you" ? "You" : "Agent", s(msg, "text"), t.agent});
             bus.publish(std::move(t));
+        } else if (type == "fulmetry.projectsUpdated") {
+            ProjectsUpdated u;
+            if (auto m = e.find("projects"); m != e.end() && m->is_array())
+                for (const auto& p : *m)
+                    u.projects.push_back({s(p, "projectRoot"), p.value("working", 0), p.value("waiting", 0)});
+            bus.publish(std::move(u));
         } else if (type == "fulmetry.viewRequested") {
             bus.publish(toViewRequested(e));
         } else if (type == "fulmetry.commentUpdated") {

@@ -62,6 +62,7 @@ def handle(req):
     method, params = req["method"], req.get("params", {})
     if method == "fulmetry.subscribe":
         event(type="fulmetry.harnessesUpdated", harnesses=HARNESSES)
+        event(type="fulmetry.projectsUpdated", projects=[{"projectRoot": "/elsewhere", "working": 1, "waiting": 2}])
         return {"projectId": "p1", "chatThreadId": None, "defaultHarness": "raven"}
     if method == "fulmetry.sendChat":
         agents["chat"] = {"name": "Project chat", "parts": [], "replies": 0}

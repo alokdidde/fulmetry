@@ -119,7 +119,7 @@ void WorkbenchView::bindStatic() {
         this);
 
     bindHarness();
-    bindHome();
+    bindSwitcher();
     onClick(find("send"), [this] { post([this] { send(); }); },
             {kAccent, 0xD12A25, 1, 1, true});
     onClick(find("simulate"), [this] {
@@ -145,7 +145,7 @@ void WorkbenchView::bindStatic() {
             auto* v = static_cast<WorkbenchView*>(user);
             v->post([v] {
                 if (v->pickerOpen_) v->setPickerOpen(false);
-                else if (v->homeOpen_ && !v->onboardOpen_) v->setHomeOpen(false);
+                else if (v->switcherOpen_) v->setSwitcherOpen(false);
                 else if (v->simulating_ && v->simulateHandler_) v->simulateHandler_();
                 else if (v->onboardOpen_) {
                     if (!v->model_.needsOnboarding()) v->setOnboardOpen(false);
@@ -194,6 +194,11 @@ void WorkbenchView::setMenuOpen(bool open) {
 void WorkbenchView::send() {
     Rid composer = find("composer");
     const std::string text = Rtext_input_get_text(composer) ? Rtext_input_get_text(composer) : "";
+    if (noProject_) {
+        // The first message makes the project; it is sent to the agent once that project is open.
+        if (createProject(text)) Rtext_input_set_text(composer, "");
+        return;
+    }
     auto req = model_.compose(text, now());
     if (!req.ok()) {
         if (req.error().code == "no_harness") setOnboardOpen(true);  // the text stays in the field
@@ -317,7 +322,8 @@ void WorkbenchView::sync() {
         const std::string prompt = model_.selectedPart() ? "Ask about the " + about
                                    : model_.scope()      ? "Ask for a change to the " + about
                                                          : std::string("Ask for anything in this project");
-        Rtext_input_set_placeholder(find("composer"), prompt.c_str());
+        Rtext_input_set_placeholder(find("composer"), noProject_ ? "Describe what you want to make" : prompt.c_str());
+        buildBrandBadge();
         setText(find("parts.count"), std::to_string(model_.partCount()));
     }
     if (views_.version() != shownViews_) {
@@ -343,7 +349,7 @@ void WorkbenchView::sync() {
         });
         if (!onboardOpen_ && onboardAuto_ && model_.needsOnboarding() && !hs.empty() && !checking) setOnboardOpen(true);
         else if (onboardOpen_) buildOnboard();
-        if (homeOpen_) buildHome();
+        if (switcherOpen_) buildSwitcher();
         shownHarness_ = model_.harnessVersion();
     }
 }
@@ -1175,6 +1181,15 @@ void WorkbenchView::buildChat() {
     chatChips_.clear();
     dots_.clear();
     for (const auto& e : model_.chat()) chatEntry(list, e);
+    if (noProject_ && model_.chat().empty()) {
+        Rid hello = vbox(list, 8);
+        Rslot_set_padding(hello, 4, 8, 4, 0);
+        label(hello, "What do you want to make?", fonts_.tightBold, 20, kInk);
+        wrapLabel(hello,
+                  "Describe it below in a sentence or two. Fulmetry makes a project from it and an agent starts on "
+                  "it. Your other projects are under the Fulmetry logo.",
+                  fonts_.regular, 13.5f, kBody);
+    }
     scrollFrames_ = 3;
 }
 

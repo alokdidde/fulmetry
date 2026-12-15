@@ -1,6 +1,10 @@
-// The home screen (the "home" overlay in workbench.xml): start a project from an idea, open a recent one or the
-// sample. It is the launch screen when no project is given; the brand in the top bar opens it again.
+// The project switcher (the "switcher" panel in workbench.xml), opened from the brand or Ctrl/Cmd+P: find a
+// project, start one from an idea, or open a recent one or the sample. Dots show threads working or waiting in
+// each project; the brand's badge counts threads waiting on the person in the other projects.
+#include <algorithm>
+#include <cctype>
 #include <cstdio>
+#include <filesystem>
 
 #include "WorkbenchView.h"
 
@@ -15,93 +19,186 @@ void setText(Rid label, const std::string& text) {
     if (label != R_INVALID_ID) Rlabel_set_text(label, text.c_str());
 }
 
+std::string lower(std::string s) {
+    for (auto& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    return s;
+}
+
+std::string shorten(const std::string& s, size_t max) {
+    if (s.size() <= max) return s;
+    size_t cut = max;
+    while (cut > 0 && (static_cast<unsigned char>(s[cut]) & 0xC0) == 0x80) --cut;
+    return s.substr(0, cut) + "\xE2\x80\xA6";
+}
+
+std::string folderOf(const std::string& projectFile) {
+    std::error_code ec;
+    auto dir = std::filesystem::weakly_canonical(std::filesystem::absolute(projectFile).parent_path(), ec);
+    return ec ? std::filesystem::absolute(projectFile).parent_path().string() : dir.string();
+}
+
+std::string canonical(const std::string& folder) {
+    std::error_code ec;
+    auto dir = std::filesystem::weakly_canonical(folder, ec);
+    return ec ? folder : dir.string();
+}
+
 }  // namespace
 
-void WorkbenchView::bindHome() {
-    Rid idea = find("home.idea");
-    Rwidget_set_font(idea, fonts_.regular);
-    Rwidget_set_metric(idea, R_METRIC_FONT_SIZE, 14);
+void WorkbenchView::bindSwitcher() {
+    Rid search = find("switcher.search");
+    Rwidget_set_font(search, fonts_.regular);
+    Rwidget_set_metric(search, R_METRIC_FONT_SIZE, 13.5f);
+    Rtext_input_set_changed_callback(
+        search, [](Rid, const char*, void* user) {
+            auto* v = static_cast<WorkbenchView*>(user);
+            v->post([v] { v->buildSwitcher(); });
+        },
+        this);
+    // Enter opens the only match, or starts a project from what was typed.
     Rtext_input_set_committed_callback(
-        idea,
+        search,
         [](Rid w, const char*, void* user) {
             auto* v = static_cast<WorkbenchView*>(user);
             const std::string text = Rtext_input_get_text(w) ? Rtext_input_get_text(w) : "";
-            v->post([v, text] { v->createProject(text); });
+            v->post([v, text] {
+                const std::string q = lower(text);
+                std::vector<const ProjectEntry*> hits;
+                for (const auto* list : {&v->projects_.recent, &v->projects_.samples})
+                    for (const auto& e : *list)
+                        if (!q.empty() && lower(e.name).find(q) != std::string::npos) hits.push_back(&e);
+                if (hits.size() == 1) v->openProject(hits.front()->path);
+                else if (hits.empty()) v->createProject(text);
+            });
         },
         this);
-    onClick(find("home.create"), [this] {
-        Rid input = find("home.idea");
-        const std::string text = Rtext_input_get_text(input) ? Rtext_input_get_text(input) : "";
-        post([this, text] { createProject(text); });
-    }, {kAccent, 0xD12A25, 1, 1, true});
-    onClick(find("home.close"), [this] { post([this] { setHomeOpen(false); }); }, {kHud2, 0xE9ECEF, 1, 1, true});
-    onClick(find("home.agents"), [this] { post([this] { setOnboardOpen(true); }); }, {kHud2, 0xE9ECEF, 1, 1, true});
-    onClick(find("brand"), [this] { post([this] { setHomeOpen(true); }); });
-    Rid note = find("home.note");
-    Rlabel_set_wrap(note, R_TRUE);
-    setText(note,
-            "Describe it in a sentence or two. The project opens with your idea as its first message in the project "
-            "chat, where you and your coding agent take it from there.");
+    onClick(find("brand.button"), [this] { post([this] { setSwitcherOpen(!switcherOpen_); }); },
+            {kHud, kHud2, 1, 1, true});
+    onClick(find("switcher.agents"), [this] { post([this] { setSwitcherOpen(false); setOnboardOpen(true); }); },
+            {kHud2, 0xE9ECEF, 1, 1, true});
+    Raction_bind(
+        "wb.switcher",
+        [](Rid, const char*, void* user) {
+            auto* v = static_cast<WorkbenchView*>(user);
+            v->post([v] { v->setSwitcherOpen(!v->switcherOpen_); });
+        },
+        this);
 }
 
-void WorkbenchView::setHomeLists(HomeLists lists) {
-    home_ = std::move(lists);
-    if (homeOpen_) buildHome();
+void WorkbenchView::setProjectLists(ProjectLists lists) {
+    projects_ = std::move(lists);
+    if (switcherOpen_) buildSwitcher();
+    buildBrandBadge();
 }
 
-void WorkbenchView::setHomeOpen(bool open) {
-    // The home screen stands in for a project until one is opened: it closes only over a real one.
-    if (!open && !homeClosable_) return;
-    homeOpen_ = open;
+void WorkbenchView::setNoProject(bool none) {
+    noProject_ = none;
+    shownVersion_ = shownChat_ = 0;
+}
+
+void WorkbenchView::setSwitcherOpen(bool open) {
+    switcherOpen_ = open;
     if (open) {
         setPickerOpen(false);
         setMenuOpen(false);
-        buildHome();
+        Rtext_input_set_text(find("switcher.search"), "");
+        buildSwitcher();
     }
-    Rwidget_set_visibility(find("home"), open ? R_VISIBLE : R_COLLAPSED);
-    std::printf("home %s\n", open ? "open" : "closed");
+    Rwidget_set_visibility(find("switcher"), open ? R_VISIBLE : R_COLLAPSED);
+    std::printf("switcher %s\n", open ? "open" : "closed");
     std::fflush(stdout);
 }
 
-void WorkbenchView::buildHome() {
-    Rwidget_set_visibility(find("home.close"), homeClosable_ ? R_VISIBLE : R_HIDDEN);
-    const bool signedIn = !model_.needsOnboarding();
-    setText(find("home.harness"), signedIn ? model_.choiceLabel() : "Not signed in yet");
-    setBackground(find("home.harness.dot"), signedIn ? kPass : kAccent);
+void WorkbenchView::buildBrandBadge() {
+    const std::string here = projects_.current.empty() ? std::string() : folderOf(projects_.current);
+    int waiting = 0;
+    for (const auto& a : model_.projectActivity())
+        if (canonical(a.root) != here) waiting += a.waiting;
+    Rwidget_set_visibility(find("brand.badge"), waiting > 0 ? R_VISIBLE : R_COLLAPSED);
+    setText(find("brand.badge.label"), std::to_string(waiting));
+}
 
-    Rid lists = find("home.lists");
-    Rwidget_clear_children(lists);
-    auto section = [&](const std::string& title, const std::vector<ProjectEntry>& entries) {
-        if (entries.empty()) return;
-        Rid head = eyebrow(lists, title, 11);
-        Rslot_set_padding(head, 0, 10, 0, 2);
+void WorkbenchView::buildSwitcher() {
+    const bool signedIn = !model_.needsOnboarding();
+    setText(find("switcher.harness"), signedIn ? model_.choiceLabel() : "No coding agent connected");
+    setBackground(find("switcher.harness.dot"), signedIn ? kPass : kAccent);
+
+    const char* raw = Rtext_input_get_text(find("switcher.search"));
+    const std::string typed = raw ? raw : "";
+    const std::string q = lower(typed);
+    const std::string here = projects_.current.empty() ? std::string() : folderOf(projects_.current);
+    Rid list = find("switcher.list");
+    Rwidget_clear_children(list);
+
+    auto row = [&](const ProjectEntry& e) {
+        const bool current = !here.empty() && folderOf(e.path) == here;
+        Rid b = border(list, current ? kHud2 : kHud, 1, 4, 10, 8);
+        Rid line = hbox(b, 10);
+        Rid text = vbox(line, 2);
+        Rslot_set_fill(text, 1);
+        label(text, e.name, fonts_.semibold, 13.5f, kInk);
+        label(text, current ? "Open now" : e.detail, fonts_.regular, 12, kMute);
+        // Threads at work in that project, and those waiting on the person.
+        const std::string folder = folderOf(e.path);
+        for (const auto& a : model_.projectActivity()) {
+            if (canonical(a.root) != folder) continue;
+            auto count = [&](int n, uint32_t c) {
+                if (n <= 0) return;
+                Rid pill = hbox(line, 4);
+                Rslot_set_valign(pill, R_VALIGN_CENTER);
+                Rid d = border(pill, c, 1, 3.5f, 0, 0);
+                Rwidget_set_size(d, 7, 7);
+                Rslot_set_valign(d, R_VALIGN_CENTER);
+                Rid l = label(pill, std::to_string(n), fonts_.medium, 12, kMute);
+                Rslot_set_valign(l, R_VALIGN_CENTER);
+            };
+            count(a.waiting, kRun);
+            count(a.working, kPass);
+        }
+        if (!current)
+            onClick(b, [this, path = e.path] { post([this, path] { openProject(path); }); }, {kHud, kHud2, 1, 1, true});
+    };
+    bool any = false;
+    auto section = [&](const char* title, const std::vector<ProjectEntry>& entries) {
+        bool head = false;
         for (const auto& e : entries) {
-            Rid row = border(lists, kHud, 1, 4, 16, 12);
-            outline(row, kLine);
-            Rid line = hbox(row, 12);
-            Rid text = vbox(line, 3);
-            Rslot_set_fill(text, 1);
-            label(text, e.name, fonts_.semibold, 14.5, kInk);
-            label(text, e.detail, fonts_.regular, 12.5, kMute);
-            Rid open = label(line, "Open", fonts_.semibold, 13, kInk);
-            Rslot_set_valign(open, R_VALIGN_CENTER);
-            onClick(row, [this, path = e.path] { post([this, path] { openProject(path); }); },
-                    {kHud, kHud2, 1, 1, true});
+            if (!q.empty() && lower(e.name).find(q) == std::string::npos) continue;
+            // The sample is listed once, under Sample, even after it was opened.
+            if (&entries == &projects_.recent &&
+                std::any_of(projects_.samples.begin(), projects_.samples.end(),
+                            [&](const ProjectEntry& s) { return folderOf(s.path) == folderOf(e.path); }))
+                continue;
+            if (!head) {
+                Rid h = eyebrow(list, title, 10.5f);
+                Rslot_set_padding(h, 8, any ? 8 : 2, 0, 2);
+                head = true;
+            }
+            any = true;
+            row(e);
         }
     };
-    if (home_.recent.empty()) {
-        Rid head = eyebrow(lists, "Your projects", 11);
-        Rslot_set_padding(head, 0, 10, 0, 2);
-        label(lists, "Projects you make show up here.", fonts_.regular, 12.5, kMute);
-    }
-    section("Your projects", home_.recent);
-    section("Sample", home_.samples);
+    section("Your projects", projects_.recent);
+    section("Sample", projects_.samples);
+
+    // Always last: a new project, from what was typed when nothing matches it.
+    Rid make = border(list, kHud, 1, 4, 10, 8);
+    Rid line = hbox(make, 8);
+    Rid plus = label(line, "+", fonts_.semibold, 15, kAccent);
+    Rslot_set_valign(plus, R_VALIGN_CENTER);
+    const std::string what = typed.find_first_not_of(" \t") == std::string::npos
+                                 ? std::string("New project: type what you want to make above")
+                                 : "New project: \xE2\x80\x9C" + shorten(typed, 40) + "\xE2\x80\x9D";
+    Rid l = label(line, what, fonts_.semibold, 13, typed.empty() ? kMute : kInk);
+    Rslot_set_valign(l, R_VALIGN_CENTER);
+    if (!typed.empty())
+        onClick(make, [this, typed] { post([this, typed] { createProject(typed); }); }, {kHud, kHud2, 1, 1, true});
 }
 
 bool WorkbenchView::createProject(const std::string& idea) {
     if (!createHandler_) return false;
     const bool ok = createHandler_(idea);
-    if (!ok) setText(find("home.note"), "Write a sentence about what you want to make first.");
+    std::printf("create project from idea: %s\n", ok ? "made" : "refused");
+    std::fflush(stdout);
     return ok;
 }
 

@@ -447,6 +447,9 @@ void WorkbenchModel::apply(const Event& event, const std::string& time) {
             chat_.push_back(std::move(e));
         }
         touchChat();
+    } else if (const auto* pu = std::get_if<ProjectsUpdated>(&event)) {
+        activity_ = pu->projects;
+        touch();
     } else if (const auto* tm = std::get_if<ThreadMessages>(&event)) {
         if (std::find(panes_.begin(), panes_.end(), tm->agent) == panes_.end()) return;  // closed meanwhile
         conversations_[tm->agent.value] = tm->messages;

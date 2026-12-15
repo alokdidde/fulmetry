@@ -150,6 +150,8 @@ public:
     void closePane(const AgentId& id);
     // A pane's conversation, as the last ThreadMessages sent it; empty until it arrives.
     const std::vector<ChatMessage>& conversation(const AgentId& id) const;
+    // Threads working or waiting in each project folder, from the last ProjectsUpdated.
+    const std::vector<ProjectActivity>& projectActivity() const { return activity_; }
     // ---- harnesses (the onboarding screen and the composer's picker)
     const std::vector<Harness>& harnesses() const { return harnesses_; }
     uint64_t harnessVersion() const { return harnessVersion_; }
@@ -185,7 +187,8 @@ private:
     std::vector<ChatEntry> chat_;
     std::vector<AgentCardView> threads_;
     std::vector<AgentId> panes_;
-    std::vector<std::string> seen_;  // threads whose pane was opened
+    std::vector<std::string> seen_;
+    std::vector<ProjectActivity> activity_;  // threads whose pane was opened
     std::map<std::string, std::vector<ChatMessage>> conversations_;
     void keepThread(const AgentCardView& card);
     uint64_t version_ = 1, chatVersion_ = 1, harnessVersion_ = 1;

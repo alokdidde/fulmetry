@@ -68,13 +68,12 @@ if(FULMETRY_WITH_RAVEN_GUI)
     set_tests_properties(ui_workbench_onboarding PROPERTIES
       PASS_REGULAR_EXPRESSION "onboarding open.*harness answer: raven.*new agents run on: raven/claude-sonnet-5-5\nframes: [0-9]+, raven reports: 0"
       ENVIRONMENT "RAVEN_LIVE_RELOAD=0;FULMETRY_CONFIG_DIR=${CMAKE_CURRENT_BINARY_DIR}/test-config")
-    # The launch screen: no project given, so home opens; a project made from an idea opens with the idea as its
-    # first chat message, and the next launch lists it under Your projects.
-    add_test(NAME ui_workbench_home
-      COMMAND fulmetry_workbench --headless --strict --still --frames 20
+    # First launch: no project; the first chat message makes one, which opens and sends that message to its agent.
+    add_test(NAME ui_workbench_first_launch
+      COMMAND fulmetry_workbench --headless --strict --still --frames 20 --harnesses all
               --do "create:a plant watering robot that waters my basil when the soil is dry")
-    set_tests_properties(ui_workbench_home PROPERTIES
-      PASS_REGULAR_EXPRESSION "home open.*create project: .*plant-watering-robot(-[0-9]+)?/fulmetry.project.json.*workbench ready: Plant watering robot, 1 chat entries.*raven reports: 0"
+    set_tests_properties(ui_workbench_first_launch PROPERTIES
+      PASS_REGULAR_EXPRESSION "workbench ready: no project.*create project: .*plant-watering-robot(-[0-9]+)?/fulmetry.project.json.*workbench ready: Plant watering robot, 0 chat entries.*chat sent: \"a plant watering robot.*raven reports: 0"
       ENVIRONMENT "RAVEN_LIVE_RELOAD=0;FULMETRY_CONFIG_DIR=${CMAKE_CURRENT_BINARY_DIR}/test-home/config;FULMETRY_PROJECTS_DIR=${CMAKE_CURRENT_BINARY_DIR}/test-home/projects")
     if(FULMETRY_WITH_WICKED)
       # Simulate: the scripted living-room drive to its end on the live stage (MuJoCo when the build has it); the
