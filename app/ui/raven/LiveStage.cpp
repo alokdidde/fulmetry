@@ -47,6 +47,7 @@ void LiveStage::attach() {
     view_.setActionHandler([this](const std::string& action) {
         if (action == "reset-view") needFit_ = true;
     });
+    view_.views().setCameraSource([this] { return std::optional<CameraState>(vp_.camera()); });
 }
 
 // ------------------------------------------------------------------ geometry
@@ -118,10 +119,12 @@ void LiveStage::orbit(float dx, float dy) {
     const double yaw = -dx * kOrbitPerPx;
     c.eye = p + turn(c.eye - p, Vec3{0, 0, 1}, yaw);
     c.target = p + turn(c.target - p, Vec3{0, 0, 1}, yaw);
-    // Pitch round the camera's right axis, kept above the ground and short of straight down.
+    // Pitch round the camera's right axis, kept above the ground and short of straight down; a view from below
+    // (the chat's bottom view) may rise from there but not sink further.
     const Vec3 e = c.eye - p;
     const double el = std::asin(std::clamp(e.z / e.length(), -1.0, 1.0));
-    const double to = std::clamp(el + dy * kOrbitPerPx, kMinElevation, kMaxElevation);
+    const double low = std::max(std::min(kMinElevation, el), -kMaxElevation);
+    const double to = std::clamp(el + dy * kOrbitPerPx, low, kMaxElevation);
     const Vec3 r = basis(c).r;
     c.eye = p + turn(c.eye - p, r, -(to - el));
     c.target = p + turn(c.target - p, r, -(to - el));
@@ -254,7 +257,78 @@ void LiveStage::setSimulating(bool on) {
         shownTab_ = -1;
         shownExplode_ = shownXray_ = false;
         shownSel_.reset();
+        shownViews_ = 0;
         needFit_ = true;
+    }
+    changed();
+}
+
+void LiveStage::syncViews() {
+    if (simulating_) return;
+    const ViewControl& views = view_.views();
+    if (views.version() != shownViews_) {
+        shownViews_ = views.version();
+        for (const Part* p : model_.project().allParts()) vp_.setHidden(p->id, views.hidden(p->id));
+        if (hovered_ && !vp_.isVisible(*hovered_)) {
+            hovered_.reset();
+            vp_.setHovered(std::nullopt);
+        }
+        changed();
+    }
+    const CameraAim& aim = views.aim();
+    if (aim.seq == shownAim_ || width_ <= 0) return;
+    shownAim_ = aim.seq;
+    switch (aim.kind) {
+        case CameraAim::Kind::None: break;
+        case CameraAim::Kind::Fit: needFit_ = true; break;
+        case CameraAim::Kind::Look:
+            needFit_ = false;
+            look(aim.part, aim.from);
+            break;
+        case CameraAim::Kind::Exact:
+            needFit_ = false;
+            vp_.setCamera(*aim.camera);
+            changed();
+            break;
+    }
+}
+
+void LiveStage::look(const std::optional<PartId>& part, const std::string& from) {
+    // The box to fill the view with: the part, or every part shown.
+    Vec3 lo{1e300, 1e300, 1e300}, hi{-1e300, -1e300, -1e300};
+    bool any = false;
+    for (const Part* p : model_.project().allParts()) {
+        if (part ? p->id != *part : (!vp_.isVisible(p->id) || p->kind == PartKind::Hardware)) continue;
+        const Vec3 at = vp_.drawnPlacement(p->id).position;
+        const Vec3 a = at + p->bounds.min, b = at + p->bounds.max;
+        lo = {std::min(lo.x, a.x), std::min(lo.y, a.y), std::min(lo.z, a.z)};
+        hi = {std::max(hi.x, b.x), std::max(hi.y, b.y), std::max(hi.z, b.z)};
+        any = true;
+    }
+    if (!any) return;
+    CameraState c = vp_.camera();
+    // The object's frame: +x forward, +y to its left, +z up. Top and bottom lean back a little so "up" on screen
+    // stays forward.
+    Vec3 dir = unit(c.eye - c.target);
+    if (from == "front") dir = {1, 0, 0};
+    else if (from == "back") dir = {-1, 0, 0};
+    else if (from == "left") dir = {0, 1, 0};
+    else if (from == "right") dir = {0, -1, 0};
+    else if (from == "top") dir = unit({-0.07, 0, 1});
+    else if (from == "bottom") dir = unit({-0.07, 0, -1});
+    else if (from == "iso") dir = unit({0.62, 1.0, 0.72});  // the workbench's own resting view
+    const Vec3 centre = (lo + hi) * 0.5;
+    const double radius = std::max(20.0, (hi - lo).length() * 0.5);
+    double half = c.fovDegrees * kPi / 360;
+    if (width_ > 0 && height_ > 0 && width_ < height_) half = std::atan(std::tan(half) * width_ / height_);
+    const double dist = std::clamp(radius / std::sin(half) * 1.35, kMinDistance, kMaxDistance);
+    c.target = centre;
+    c.eye = centre + dir * dist;
+    vp_.setCamera(c);
+    if (opt_.log) {
+        std::printf("stage-look %s at %s\n", from.empty() ? "same side" : from.c_str(),
+                    part ? part->value.c_str() : "everything shown");
+        std::fflush(stdout);
     }
     changed();
 }
@@ -309,6 +383,7 @@ void LiveStage::update(double now) {
         clickAt_.reset();
     }
     syncModel();
+    syncViews();
     if (needFit_ && !simulating_) {
         needFit_ = false;
         fit();

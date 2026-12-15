@@ -3,7 +3,7 @@
   "$id": "https://fulmetry.dev/agent/fulmetry-ext.schema.json",
   "title": "Fulmetry extensions to the T3 Code wire protocol",
   "description": "Effect RPC methods on T3 Code's /ws (a Request frame's tag is the method name, its payload the params) and the events the fulmetry.subscribe stream pushes. x-methods maps each method to its params and result. The client sends the extension version it speaks as fulmetryExt, both in T3's clientCapabilities query parameter and in fulmetry.subscribe; a server that does not speak it fails the subscribe.",
-  "x-fulmetryExtVersion": 4,
+  "x-fulmetryExtVersion": 5,
   "x-harnessSetup": "Harnesses (the onboarding screen and the picker in the chat input) use T3 Code's own methods, not this extension: subscribeServerConfig for the list (ServerProvider: instanceId, driver, installed, auth, status, models), provider.install.start/subscribe/cancel/remove, provider.auth.start/subscribe/respond/cancel/logout, server.updateSettings (providerInstances: enable, add or remove an instance) and server.searchAcpRegistry/prepareAcpRegistryAgent for registry harnesses. provider below is a ServerProvider.instanceId and model one of its models[].slug.",
   "x-methods": {
     "fulmetry.subscribe": { "params": "#/$defs/subscribe", "stream": "#/$defs/event", "description": "Again on the same connection: switches the open project. Agents of the last one keep running; only the open project's agentUpdated, chatPosted and commentUpdated are sent" },
@@ -105,7 +105,8 @@
         { "$ref": "#/$defs/revisionSaved" }, { "$ref": "#/$defs/checkUpdated" }, { "$ref": "#/$defs/jobProgress" },
         { "$ref": "#/$defs/banner" },
         { "$ref": "#/$defs/projectsUpdated" },
-        { "$ref": "#/$defs/threadMessages" }
+        { "$ref": "#/$defs/threadMessages" },
+        { "$ref": "#/$defs/viewRequested" }
       ]
     },
     "agentUpdated": {
@@ -203,6 +204,29 @@
         "agentId": { "$ref": "#/$defs/agentId" },
         "messages": { "type": "array", "items": { "type": "object", "required": ["author", "text"],
           "properties": { "author": { "enum": ["you", "agent"] }, "text": { "type": "string" } } } }
+      }
+    },
+    "viewRequested": {
+      "type": "object", "required": ["type", "agentId", "steps"],
+      "description": "View steps an agent put in a ```fulmetry-view block of a finished reply (the block is kept out of chatPosted, previews and threadMessages). role chat: the project chat's; the app moves the view for the chat and for the thread pane the person last typed in, and offers Show me for the rest",
+      "properties": {
+        "type": { "const": "fulmetry.viewRequested" },
+        "agentId": { "$ref": "#/$defs/agentId" },
+        "role": { "const": "chat" },
+        "steps": { "type": "array", "items": { "$ref": "#/$defs/viewStep" } }
+      }
+    },
+    "viewStep": {
+      "type": "object", "required": ["do"],
+      "description": "Parts and objects by name or id, as the agent wrote them. isolate: show only parts; showAll; select: part; frame: zoom to part, or the whole subject; look: from a direction, at a part or the whole subject; object: an object or all; explode, xray, simulate: on; back: undo the last view change; reset: fit the view",
+      "properties": {
+        "do": { "enum": ["isolate", "showAll", "select", "frame", "look", "object", "explode", "xray", "simulate", "back", "reset"] },
+        "parts": { "type": "array", "items": { "type": "string" } },
+        "part": { "type": "string" },
+        "at": { "type": "string" },
+        "from": { "enum": ["front", "back", "left", "right", "top", "bottom", "iso"] },
+        "object": { "type": "string" },
+        "on": { "type": "boolean" }
       }
     },
     "projectsUpdated": {

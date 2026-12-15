@@ -1,13 +1,13 @@
 # Owner: S5 Workbench UI.
 # fulmetry_ui: what the workbench shows (WorkbenchModel), GUI-free, always built and unit-tested.
 # With FULMETRY_WITH_RAVEN_GUI=ON: fulmetry_ui_raven (the Raven view) and fulmetry_workbench (the shell).
-add_library(fulmetry_ui STATIC src/WorkbenchModel.cpp src/DriveTest.cpp src/ProjectLibrary.cpp)
+add_library(fulmetry_ui STATIC src/WorkbenchModel.cpp src/ViewControl.cpp src/DriveTest.cpp src/ProjectLibrary.cpp)
 target_include_directories(fulmetry_ui PUBLIC include)
 target_link_libraries(fulmetry_ui PUBLIC fulmetry_core PRIVATE fulmetry_project fulmetry_third_party)
 
 if(FULMETRY_BUILD_TESTS)
   enable_testing()
-  add_executable(fulmetry_ui_tests tests/test_workbench_model.cpp)
+  add_executable(fulmetry_ui_tests tests/test_workbench_model.cpp tests/test_view_control.cpp)
   target_include_directories(fulmetry_ui_tests PRIVATE ${PROJECT_SOURCE_DIR}/app/tests)
   target_link_libraries(fulmetry_ui_tests PRIVATE fulmetry_ui fulmetry_project fulmetry_third_party)
   target_compile_definitions(fulmetry_ui_tests PRIVATE FULMETRY_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
@@ -32,7 +32,7 @@ if(FULMETRY_WITH_RAVEN_GUI)
 
   add_subdirectory(spike)
 
-  add_library(fulmetry_ui_raven STATIC raven/Kit.cpp raven/StageImage.cpp raven/WorkbenchView.cpp raven/WorkbenchHarness.cpp raven/WorkbenchHome.cpp
+  add_library(fulmetry_ui_raven STATIC raven/Kit.cpp raven/StageImage.cpp raven/WorkbenchView.cpp raven/WorkbenchHarness.cpp raven/WorkbenchHome.cpp raven/WorkbenchViews.cpp
                                        raven/LiveStage.cpp raven/SimulateMode.cpp)
   target_include_directories(fulmetry_ui_raven PUBLIC raven)
   target_link_libraries(fulmetry_ui_raven PUBLIC fulmetry_ui raven::raven)

@@ -59,7 +59,10 @@ void fixedWidth(Rid w, float width) { Rwidget_set_size(w, width, -1); }
 
 WorkbenchView::WorkbenchView(WorkbenchModel& model, IAgentClient* agent, EventBus& bus, Options options)
     : model_(model), agent_(agent), bus_(bus), opt_(std::move(options)) {
-    bus_.subscribe([this](const Event& e) { model_.apply(e, now()); });
+    bus_.subscribe([this](const Event& e) {
+        if (const auto* v = std::get_if<ViewRequested>(&e)) onViewRequested(*v);
+        else model_.apply(e, now());
+    });
 }
 
 std::string WorkbenchView::now() const {
@@ -199,6 +202,7 @@ void WorkbenchView::send() {
     std::printf("chat sent: \"%s\" on %s/%s\n", req->text.c_str(), req->provider.c_str(), req->model.c_str());
     std::fflush(stdout);
     Rtext_input_set_text(composer, "");
+    typedIn_.reset();
     if (agent_) {
         auto started = agent_->sendChat(req.value());
         if (!started.ok()) std::fprintf(stderr, "workbench: agent: %s\n", started.error().message.c_str());
@@ -315,6 +319,11 @@ void WorkbenchView::sync() {
                                                          : std::string("Ask for anything in this project");
         Rtext_input_set_placeholder(find("composer"), prompt.c_str());
         setText(find("parts.count"), std::to_string(model_.partCount()));
+    }
+    if (views_.version() != shownViews_) {
+        shownViews_ = views_.version();
+        buildViewBar();
+        shownChat_ = 0;  // Show me buttons come and go
     }
     if (model_.chatVersion() != shownChat_) {
         shownChat_ = model_.chatVersion();
@@ -877,6 +886,7 @@ void WorkbenchView::agentCard(Rid parent, const AgentCardView& card) {
         button(row, "Allow", true, [this, card] { answer(card, ApprovalDecision::Accept); });
         button(row, "Not now", false, [this, card] { answer(card, ApprovalDecision::Decline); });
     }
+    if (views_.offers(card.id)) button(hbox(col, 6), "Show me", false, [this, id = card.id] { showMe(id); });
     if (!card.chips.empty() || !card.harness.empty()) {
         Rid chips = Rwidget_add_child(col, Rwidget_create(R_WIDGET_WRAP_BOX));
         Rpanel_set_spacing(chips, 5);
@@ -972,6 +982,7 @@ void WorkbenchView::replyIn(const AgentId& id) {
     const std::string text = raw ? raw : "";
     if (text.find_first_not_of(" \t\n") == std::string::npos) return;
     Rtext_input_set_text(it->second, "");
+    typedIn_ = id;
     const Status st = agent_ ? agent_->reply(id, text) : Status{Ok{}};
     std::printf("reply %s: \"%s\"%s\n", id.value.c_str(), text.c_str(),
                 st.ok() ? "" : (" refused: " + st.error().message).c_str());
@@ -1016,6 +1027,7 @@ void WorkbenchView::pane(Rid host, const AgentId& id) {
                                                                   : card->status;
     label(titles, clamp(step + (card->harness.empty() ? "" : " \xC2\xB7 " + card->harness), 46), fonts_.regular, 11.5f,
           kMute);
+    if (views_.offers(id)) button(head, "Show me", false, [this, id] { showMe(id); });
     Rslot_set_valign(closeButton(head, [this, id] { post([this, id] { closeThread(id); }); }), R_VALIGN_CENTER);
     rule(col, false);
 

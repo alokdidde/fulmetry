@@ -496,6 +496,8 @@ struct WickedViewport::Impl {
         double floorZ = 0;
         if (environment) floorZ = 0;  // the room's floor
         else if (auto b = visibleBounds()) floorZ = b->min.z;
+        // Looking up from under it (a bottom view), the ground would hide the subject.
+        if (auto* o = s.objects.GetComponent(ground)) o->SetRenderable(cam.eye.z >= floorZ);
         if (auto* m = s.materials.GetComponent(ground)) {
             const auto c = environment ? parseHex(environment->floorColor, {1, 1, 1}) : std::array<float, 3>{1, 1, 1};
             m->SetBaseColor(XMFLOAT4(srgbToLinear(c[0]), srgbToLinear(c[1]), srgbToLinear(c[2]), 1));

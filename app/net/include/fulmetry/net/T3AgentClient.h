@@ -49,6 +49,8 @@ private:
 namespace wire {
 AgentCard agentCard(const std::string& eventJson);
 Harness harness(const std::string& harnessJson);
+// A fulmetry.viewRequested event; the workbench's --do view: builds one too. Not JSON: no steps.
+ViewRequested viewRequested(const std::string& eventJson);
 }  // namespace wire
 
 }  // namespace fulmetry::net

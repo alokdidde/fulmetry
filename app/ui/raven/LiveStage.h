@@ -6,6 +6,8 @@
 //  - A click picks a part and selects it in the WorkbenchModel (part card, tray row); a click on nothing clears
 //    the selection. The part under a resting cursor is hovered.
 //  - The model drives the viewport: object tab (the view fits it), selection outline, explode, x-ray.
+//  - The chat drives it through ViewControl: isolated parts, and camera aims (fit, look from a side at a part, a
+//    camera taken back from the Back stack).
 //  - The pinned comment follows its anchor through IViewport::project.
 //
 // Only core types here (IViewport): the Wicked specifics come in through Options hooks. Owned by S5; wired by
@@ -76,6 +78,8 @@ private:
     void changed() { dirty_ = true; settled_ = false; lastChange_ = now_; }
     void render(bool resting);
     void syncModel();
+    void syncViews();
+    void look(const std::optional<PartId>& part, const std::string& from);
 
     IViewport& vp_;
     WorkbenchModel& model_;
@@ -91,6 +95,7 @@ private:
     int shownTab_ = -1;
     std::optional<PartId> shownSel_, hovered_;
     bool shownExplode_ = false, shownXray_ = false;
+    uint64_t shownViews_ = 0, shownAim_ = 0;  // ViewControl: isolation and the last camera aim applied
 
     // Input.
     int button_ = -1;

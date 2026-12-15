@@ -59,6 +59,34 @@ std::string s(const json& j, const char* key) {
     return it != j.end() && it->is_string() ? it->get<std::string>() : std::string();
 }
 
+// The bridge checked each step's shape; a step this app does not know is skipped.
+ViewRequested toViewRequested(const json& e) {
+    using K = ViewStep::Kind;
+    static const std::map<std::string, K> kinds{
+        {"isolate", K::Isolate}, {"showAll", K::ShowAll}, {"select", K::Select},   {"frame", K::Frame},
+        {"look", K::Look},       {"object", K::Object},   {"explode", K::Explode}, {"xray", K::Xray},
+        {"simulate", K::Simulate}, {"back", K::Back},     {"reset", K::Reset}};
+    ViewRequested v{AgentId(s(e, "agentId")), s(e, "role") == "chat", {}};
+    auto steps = e.find("steps");
+    if (steps == e.end() || !steps->is_array()) return v;
+    for (const auto& x : *steps) {
+        auto kind = kinds.find(s(x, "do"));
+        if (kind == kinds.end()) continue;
+        ViewStep step;
+        step.kind = kind->second;
+        if (auto p = x.find("parts"); p != x.end() && p->is_array())
+            for (const auto& part : *p)
+                if (part.is_string()) step.parts.push_back(part.get<std::string>());
+        for (const char* key : {"part", "at"})
+            if (auto one = s(x, key); !one.empty()) step.parts.push_back(one);
+        step.object = s(x, "object");
+        step.from = s(x, "from");
+        if (auto on = x.find("on"); on != x.end() && on->is_boolean()) step.on = on->get<bool>();
+        v.steps.push_back(std::move(step));
+    }
+    return v;
+}
+
 AgentCard toCard(const json& e) {
     AgentCard c;
     c.id = AgentId(s(e, "agentId"));
@@ -144,6 +172,10 @@ Harness toHarness(const json& j) {
 
 AgentCard wire::agentCard(const std::string& eventJson) { return toCard(json::parse(eventJson)); }
 Harness wire::harness(const std::string& harnessJson) { return toHarness(json::parse(harnessJson)); }
+ViewRequested wire::viewRequested(const std::string& eventJson) {
+    auto j = json::parse(eventJson, nullptr, false);
+    return j.is_object() ? toViewRequested(j) : ViewRequested{};
+}
 
 struct T3AgentClient::Impl {
     Project project;
@@ -272,7 +304,8 @@ Status T3AgentClient::openProject(const Project& project, const std::string& pro
         // Agent and chat news for the last project would land in this one.
         std::erase_if(impl_->events, [](const json& e) {
             const auto type = s(e, "type");
-            return type == "fulmetry.agentUpdated" || type == "fulmetry.chatPosted" || type == "fulmetry.commentUpdated";
+            return type == "fulmetry.agentUpdated" || type == "fulmetry.chatPosted" ||
+                   type == "fulmetry.commentUpdated" || type == "fulmetry.viewRequested";
         });
     }
     auto sub = impl_->call("fulmetry.subscribe", {{"fulmetryExt", kFulmetryExtVersion},
@@ -393,6 +426,8 @@ void T3AgentClient::poll(EventBus& bus) {
                 for (const auto& msg : *m)
                     t.messages.push_back({s(msg, "author") == "you" ? "You" : "Agent", s(msg, "text"), t.agent});
             bus.publish(std::move(t));
+        } else if (type == "fulmetry.viewRequested") {
+            bus.publish(toViewRequested(e));
         } else if (type == "fulmetry.commentUpdated") {
             // The wire carries no anchor or text; merge into the comment the agent works on.
             Comment c;
