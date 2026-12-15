@@ -38,7 +38,7 @@ def card(agent_id, state, step, **extra):
 def advance():
     """Every request moves each agent one step, the way a poll would see a real thread move."""
     for agent_id, a in list(agents.items()):
-        stage = a.pop("_stage", 0)
+        stage = a.get("_stage", 0)
         if stage == 0:
             card(agent_id, "working", "Editing files")
             if "commentId" in a:
@@ -75,10 +75,16 @@ def handle(req):
         return {}
     if method == "fulmetry.reply":
         return {}
+    if method == "fulmetry.watchThread":
+        if params.get("watch", True):
+            event(type="fulmetry.threadMessages", agentId=params["agentId"],
+                  messages=[{"author": "you", "text": "Make the wheels bigger"},
+                            {"author": "agent", "text": "Resized the wheels to 70 mm."}])
+        return {}
     raise LookupError("unknown_method", method)
 
 
-send({"event": {"type": "fulmetry.ready", "fulmetryExt": 3}})
+send({"event": {"type": "fulmetry.ready", "fulmetryExt": 4}})
 print("a stray warning that is not a frame", flush=True)
 if os.environ.get("FAKE_BRIDGE") == "die":
     sys.exit(3)

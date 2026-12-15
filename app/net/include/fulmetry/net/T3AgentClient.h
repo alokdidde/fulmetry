@@ -20,6 +20,7 @@ public:
     Status connect(const std::string& url) override;
     bool connected() const override;
     Status openProject(const Project& project, const std::string& projectRoot) override;
+    Status watchThread(const AgentId& agent, bool watch) override;
     Result<AgentStarted> startAgentForComment(const Comment& comment, const std::optional<Image>& render,
                                               const StartAgentOptions& options = {}) override;
     Result<AgentId> sendChat(const ChatRequest& request) override;

@@ -67,14 +67,23 @@ public:
         return r.card.id;
     }
 
-    Status reply(const AgentId& id, const std::string&) override {
+    Status reply(const AgentId& id, const std::string& text) override {
         Run* r = find(id);
         if (!r) return Error{"not_found", id.value};
+        r->messages.push_back({"You", text, id});
         r->stage = 0;
         r->approved = false;
         r->card.stopped = false;
         r->card.pendingApproval.reset();
         r->card.replies += 1;
+        return Ok{};
+    }
+
+    Status watchThread(const AgentId& id, bool watch) override {
+        Run* r = find(id);
+        if (!r) return Error{"not_found", id.value};
+        r->watched = watch;
+        r->sent = -1;
         return Ok{};
     }
 
@@ -99,7 +108,13 @@ public:
     void poll(EventBus& bus) override {
         for (auto& e : pending_) bus.publish(e);
         pending_.clear();
-        for (auto& r : runs_) advance(r, bus);
+        for (auto& r : runs_) {
+            advance(r, bus);
+            if (r.watched && r.sent != int(r.messages.size())) {
+                r.sent = int(r.messages.size());
+                bus.publish(ThreadMessages{r.card.id, r.messages});
+            }
+        }
         bool changed = harnessesChanged_;
         for (auto& h : harnesses_) changed |= advanceSetup(h);
         if (changed) bus.publish(HarnessesUpdated{harnesses_});
@@ -281,6 +296,9 @@ private:
         AgentCard card;
         std::optional<Comment> comment;
         bool chat = false;
+        bool watched = false;
+        int sent = -1;  // messages last sent as ThreadMessages
+        std::vector<ChatMessage> messages;
         bool approved = false;
         bool stopping = false;
         int stage = 0;  // 0 start, 1 read, 2 edit, 3 save, 4 checks, 5 done, 6 finished
@@ -396,6 +414,7 @@ private:
         r.card.model = model;
         r.card.branch = "fulmetry/agent-" + std::to_string(nextId_);
         r.card.worktreePath = "/fake/worktrees/agent-" + std::to_string(nextId_);
+        r.messages.push_back({"You", text, r.card.id});
         runs_.push_back(std::move(r));
         return runs_.back();
     }
@@ -454,6 +473,7 @@ private:
         if (r.stage == kDone) {
             r.card.preview = "Done: " + r.card.name + " (r" + std::to_string(revision_) + ").";
             r.card.replies += 1;
+            r.messages.push_back({"Agent", r.card.preview, r.card.id});
             publishComment(r, CommentStatus::Resolved, r.card.preview, bus);
         }
         bus.publish(AgentUpdated{r.card});

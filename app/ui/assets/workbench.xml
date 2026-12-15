@@ -107,6 +107,9 @@
 			</Border>
 		</Overlay>
 
+		<!-- threads opened from the chat, beside it, newest nearest the chat -->
+		<HBox Name="panes" Spacing="0"/>
+
 		<!-- ===================================================== project chat -->
 		<Border Name="chat.rule" Width="1" Background="#E1E5EA"/>
 		<Border Name="chat" Width="352" Background="#FFFFFF">

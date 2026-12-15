@@ -176,10 +176,21 @@ Chip WorkbenchModel::chip(const PartId& part, const std::string& label) const {
     return {part, !label.empty() ? label : p ? p->name : part.value, p ? p->color : "#c9ccd1"};
 }
 
-const Comment* WorkbenchModel::openComment() const {
+WorkbenchModel::StagePin WorkbenchModel::stagePin() const {
     for (const auto& c : project_.comments)
-        if (c.status != CommentStatus::Resolved) return &c;
-    return project_.comments.empty() ? nullptr : &project_.comments.front();
+        if (c.status == CommentStatus::Open && c.agent.value.empty()) return {&c, nullptr};
+    auto first = [&](auto wanted) -> StagePin {
+        for (const auto& c : project_.comments) {
+            if (c.agent.value.empty()) continue;
+            if (const AgentCardView* t = thread(c.agent); t && wanted(*t)) return {&c, t};
+        }
+        return {};
+    };
+    if (auto p = first([](const AgentCardView& t) { return t.state == ThreadState::Waiting; }); p.comment) return p;
+    if (auto p = first([](const AgentCardView& t) { return t.state == ThreadState::Working; }); p.comment) return p;
+    return first([&](const AgentCardView& t) {
+        return std::find(seen_.begin(), seen_.end(), t.id.value) == seen_.end();
+    });
 }
 
 Status WorkbenchModel::loadChat(const std::string& text) {
@@ -267,6 +278,38 @@ void WorkbenchModel::keepThread(const AgentCardView& card) {
             return;
         }
     threads_.push_back(card);
+}
+
+const AgentCardView* WorkbenchModel::thread(const AgentId& id) const {
+    for (const auto& t : threads_)
+        if (t.id == id) return &t;
+    return nullptr;
+}
+
+std::vector<AgentId> WorkbenchModel::openPane(const AgentId& id, size_t room) {
+    std::erase(panes_, id);
+    panes_.insert(panes_.begin(), id);
+    if (std::find(seen_.begin(), seen_.end(), id.value) == seen_.end()) seen_.push_back(id.value);
+    std::vector<AgentId> closed;
+    while (panes_.size() > std::max<size_t>(room, 1)) {
+        closed.push_back(panes_.back());
+        conversations_.erase(panes_.back().value);
+        panes_.pop_back();
+    }
+    touchChat();
+    return closed;
+}
+
+void WorkbenchModel::closePane(const AgentId& id) {
+    std::erase(panes_, id);
+    conversations_.erase(id.value);
+    touchChat();
+}
+
+const std::vector<ChatMessage>& WorkbenchModel::conversation(const AgentId& id) const {
+    static const std::vector<ChatMessage> none;
+    auto it = conversations_.find(id.value);
+    return it == conversations_.end() ? none : it->second;
 }
 
 int WorkbenchModel::threadsIn(ThreadState state) const {
@@ -404,6 +447,10 @@ void WorkbenchModel::apply(const Event& event, const std::string& time) {
             chat_.push_back(std::move(e));
         }
         touchChat();
+    } else if (const auto* tm = std::get_if<ThreadMessages>(&event)) {
+        if (std::find(panes_.begin(), panes_.end(), tm->agent) == panes_.end()) return;  // closed meanwhile
+        conversations_[tm->agent.value] = tm->messages;
+        touchChat();
     } else if (const auto* rev = std::get_if<RevisionSaved>(&event)) {
         project_.revision = rev->revision;
         ChatEntry d;
@@ -420,7 +467,7 @@ void WorkbenchModel::apply(const Event& event, const std::string& time) {
     } else if (const auto* cu = std::get_if<CommentUpdated>(&event)) {
         for (auto& c : project_.comments)
             if (c.id == cu->comment.id) c = cu->comment;
-        touch();
+        touchChat();  // the stage pin follows the comment's thread
     }
 }
 

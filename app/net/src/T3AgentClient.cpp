@@ -326,6 +326,10 @@ Status T3AgentClient::reply(const AgentId& agent, const std::string& text) {
     return impl_->callStatus("fulmetry.reply", {{"agentId", agent.value}, {"text", text}});
 }
 
+Status T3AgentClient::watchThread(const AgentId& agent, bool watch) {
+    return impl_->callStatus("fulmetry.watchThread", {{"agentId", agent.value}, {"watch", watch}});
+}
+
 Status T3AgentClient::respondToApproval(const AgentId& agent, const std::string& requestId, ApprovalDecision d) {
     return impl_->callStatus("fulmetry.respondToApproval",
                              {{"agentId", agent.value}, {"requestId", requestId}, {"decision", decisionName(d)}});
@@ -383,6 +387,12 @@ void T3AgentClient::poll(EventBus& bus) {
             std::optional<AgentId> agent;
             if (auto id = s(e, "agentId"); !id.empty()) agent = AgentId(id);
             bus.publish(ChatPosted{{s(e, "author"), s(e, "text"), agent}});
+        } else if (type == "fulmetry.threadMessages") {
+            ThreadMessages t{AgentId(s(e, "agentId")), {}};
+            if (auto m = e.find("messages"); m != e.end() && m->is_array())
+                for (const auto& msg : *m)
+                    t.messages.push_back({s(msg, "author") == "you" ? "You" : "Agent", s(msg, "text"), t.agent});
+            bus.publish(std::move(t));
         } else if (type == "fulmetry.commentUpdated") {
             // The wire carries no anchor or text; merge into the comment the agent works on.
             Comment c;

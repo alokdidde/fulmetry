@@ -4,6 +4,7 @@
 // selection, totals, parts list, checks and chat feed are unit-tested without a window.
 #pragma once
 #include <cstdint>
+#include <map>
 #include <optional>
 #include <string>
 #include <vector>
@@ -122,7 +123,14 @@ public:
     std::string objectSubtitle(const ObjectId& object) const;  // "13 parts · linked to Wireless remote"
     std::string aboutLabel() const;                             // composer's About chip
     Chip chip(const PartId& part, const std::string& label = {}) const;
-    const Comment* openComment() const;  // the first comment that is not resolved, pinned on the stage
+    // What the stage pins on a part. A comment not yet sent shows in full with Send. Once sent it shrinks to a tag
+    // that follows its thread: first one that needs the person, then one working, then a finished one whose pane
+    // was never opened. Opening the thread's pane retires a finished tag. Empty when nothing needs pinning.
+    struct StagePin {
+        const Comment* comment = nullptr;
+        const AgentCardView* thread = nullptr;  // null for a comment not yet sent
+    };
+    StagePin stagePin() const;
 
     // ---- chat
     const std::vector<ChatEntry>& chat() const { return chat_; }
@@ -134,6 +142,14 @@ public:
     // Every thread of this project, oldest first: the agents the chat and comments started, not the chat itself.
     const std::vector<AgentCardView>& threads() const { return threads_; }
     int threadsIn(ThreadState state) const;
+    const AgentCardView* thread(const AgentId& id) const;
+    // Threads open in a pane beside the chat, newest first. Opening one already open moves it to the front;
+    // past room panes the oldest close. Returns the threads that closed, so the caller stops watching them.
+    const std::vector<AgentId>& panes() const { return panes_; }
+    std::vector<AgentId> openPane(const AgentId& id, size_t room);
+    void closePane(const AgentId& id);
+    // A pane's conversation, as the last ThreadMessages sent it; empty until it arrives.
+    const std::vector<ChatMessage>& conversation(const AgentId& id) const;
     // ---- harnesses (the onboarding screen and the composer's picker)
     const std::vector<Harness>& harnesses() const { return harnesses_; }
     uint64_t harnessVersion() const { return harnessVersion_; }
@@ -154,7 +170,7 @@ public:
     std::string harnessLabel(const std::string& harness, const std::string& model) const;
 
     // Applies a back-end event: ChatPosted, AgentUpdated, RevisionSaved, CheckUpdated, CommentUpdated,
-    // HarnessesUpdated.
+    // HarnessesUpdated, ThreadMessages.
     void apply(const Event& event, const std::string& time);
 
 private:
@@ -168,6 +184,9 @@ private:
     bool exploded_ = false, xray_ = false;
     std::vector<ChatEntry> chat_;
     std::vector<AgentCardView> threads_;
+    std::vector<AgentId> panes_;
+    std::vector<std::string> seen_;  // threads whose pane was opened
+    std::map<std::string, std::vector<ChatMessage>> conversations_;
     void keepThread(const AgentCardView& card);
     uint64_t version_ = 1, chatVersion_ = 1, harnessVersion_ = 1;
     std::vector<Harness> harnesses_;

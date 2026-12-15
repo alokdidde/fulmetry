@@ -505,6 +505,10 @@ bool CliSignInClient::connected() const { return impl_->inner->connected(); }
 Status CliSignInClient::openProject(const Project& project, const std::string& projectRoot) {
     return impl_->inner->openProject(project, projectRoot);
 }
+
+Status CliSignInClient::watchThread(const AgentId& agent, bool watch) {
+    return impl_->inner->watchThread(agent, watch);
+}
 Result<AgentStarted> CliSignInClient::startAgentForComment(const Comment& comment, const std::optional<Image>& render,
                                                            const StartAgentOptions& options) {
     return impl_->inner->startAgentForComment(comment, render, options);

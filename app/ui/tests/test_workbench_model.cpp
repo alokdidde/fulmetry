@@ -194,6 +194,50 @@ TEST_CASE("workbench model: threads are grouped in the chat and listed by what n
     int lidGroups = 0;
     for (const auto& e : m.chat()) lidGroups += e.card && e.card->id.value == "lid";
     CHECK(lidGroups == 1);
+
+    // Panes beside the chat: newest first, the oldest closes past the room, and a closed pane drops late news.
+    CHECK(m.openPane(AgentId("lid"), 2).empty());
+    CHECK(m.openPane(AgentId("usb"), 2).empty());
+    auto closed = m.openPane(AgentId("wheels"), 2);
+    REQUIRE(closed.size() == 1);
+    CHECK(closed[0].value == "lid");
+    CHECK(m.panes().front().value == "wheels");
+    m.apply(ThreadMessages{AgentId("usb"), {{"You", "Add a USB-C cutout", AgentId("usb")}}}, "11:04");
+    m.apply(ThreadMessages{AgentId("lid"), {{"Agent", "late", AgentId("lid")}}}, "11:04");
+    CHECK(m.conversation(AgentId("usb")).size() == 1);
+    CHECK(m.conversation(AgentId("lid")).empty());
+    m.closePane(AgentId("usb"));
+    CHECK(m.panes().size() == 1);
+    CHECK(m.conversation(AgentId("usb")).empty());
+}
+
+TEST_CASE("workbench model: a sent comment's pin follows its thread until its pane is opened") {
+    WorkbenchModel m(rover());
+    REQUIRE(m.project().comments.size() == 1);
+    auto pin = m.stagePin();
+    REQUIRE(pin.comment);
+    CHECK_FALSE(pin.thread);  // not sent: the full card with Send
+
+    Comment sent = m.project().comments.front();
+    sent.status = CommentStatus::Working;
+    sent.agent = AgentId("wheels");
+    m.apply(CommentUpdated{sent}, "11:00");
+    CHECK_FALSE(m.stagePin().comment);  // sent, its thread not seen yet: nothing to follow
+
+    AgentCard card;
+    card.id = AgentId("wheels");
+    card.name = "Make the wheels bigger";
+    card.state = AgentState::Working;
+    card.comment = sent.id;
+    m.apply(AgentUpdated{card}, "11:00");
+    REQUIRE(m.stagePin().thread);
+    CHECK(m.stagePin().thread->state == ThreadState::Working);
+
+    card.state = AgentState::Done;
+    m.apply(AgentUpdated{card}, "11:05");
+    REQUIRE(m.stagePin().thread);  // finished and unread: still pinned
+    m.openPane(card.id, 2);
+    CHECK_FALSE(m.stagePin().comment);  // read: the pin is gone
 }
 
 TEST_CASE("workbench model: the harness choice follows what is ready") {
