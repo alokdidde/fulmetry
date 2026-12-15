@@ -126,6 +126,10 @@ struct Harness {
 struct HarnessesUpdated { std::vector<Harness> harnesses; };
 // The whole conversation of a thread the app watches (IAgentClient::watchThread), sent again when it changes.
 struct ThreadMessages { AgentId agent; std::vector<ChatMessage> messages; };
+// Threads still working or waiting on the person, per project folder, for the project switcher. Projects with
+// neither are left out; sent again when the counts change.
+struct ProjectActivity { std::string root; int working = 0; int waiting = 0; };
+struct ProjectsUpdated { std::vector<ProjectActivity> projects; };
 
 // One step of the 3D view an agent asks for (fulmetry.viewRequested). Parts and objects are named as the agent
 // wrote them, by name or id; the workbench resolves them.
@@ -142,7 +146,7 @@ struct ViewRequested { AgentId agent; bool chat = false; std::vector<ViewStep> s
 
 using Event = std::variant<SelectionChanged, HoverChanged, ViewModeChanged, CommentPosted, CommentUpdated,
                            RevisionSaved, CheckUpdated, JobProgress, AgentUpdated, ChatPosted, Banner, HarnessesUpdated,
-                           ThreadMessages, ViewRequested>;
+                           ThreadMessages, ViewRequested, ProjectsUpdated>;
 
 // Producers may publish from any thread; drain() delivers on the caller's (UI) thread, in order.
 class EventBus {

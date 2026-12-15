@@ -4,12 +4,13 @@
 //                      [--size 1440x900] [--chat-left] [--open tray|menu] [--select <part id>] [--hover <part id>] [--tab N]
 //                      [--explode] [--xray] [--orbit DX,DY] [--zoom N] [--still] [--interactive-scale S]
 //                      [--frames N] [--run-seconds S] [--shot out.png] [--headless] [--strict]
-//                      [--harnesses fresh|some|all] [--cli-accounts] [--open onboard|picker|home] [--onboard <harness id>] [--do <command>]...
+//                      [--harnesses fresh|some|all] [--cli-accounts] [--open onboard|picker|switcher] [--onboard <harness id>] [--do <command>]...
 //                      [--simulate [setup.json]] [--sim-seconds T] [--sim-drive THROTTLE,STEER]
 //
-// Without --project the app opens on the home screen (start a project from an idea, open a recent one or the
-// sample); "--project sample" opens the desk rover. New projects go to FULMETRY_PROJECTS_DIR, else
-// ~/Documents/Fulmetry. --do create:<idea> starts one as the Create project button would.
+// Without --project the app opens an empty workbench whose first chat message becomes a new project; the
+// switcher under the Fulmetry logo (or Ctrl/Cmd+P, --open switcher) opens a recent project or the sample, and
+// "--project sample" opens the desk rover. New projects go to FULMETRY_PROJECTS_DIR, else ~/Documents/Fulmetry.
+// --do create:<idea> starts one as that first message would.
 // Built with FULMETRY_WITH_WICKED, the stage is the live Wicked render of the project (LiveStage); --still
 // shows the pre-rendered image instead, which is all a build without Wicked has. --shot waits for the stage's
 // resting (soft-shadow) render. --orbit drags the camera by DX,DY stage units and --zoom turns the wheel N
@@ -90,7 +91,7 @@ namespace {
 
 struct Options {
     std::string assets = FULMETRY_UI_ASSETS;
-    std::string project;  // empty: the home screen; "sample": the rover
+    std::string project;  // empty: no project yet (chat-first); "sample": the rover
     std::string sample = FULMETRY_SOURCE_DIR "/fixtures/rover/fulmetry.project.json";
     std::string chat;
     std::string stage;
@@ -353,10 +354,11 @@ int main(int argc, char** argv) {
     ui::LiveStage::Options lo;
     lo.interactiveScale = o.interactiveScale;
 
-    // No --project: the home screen, over an empty workbench, until a project is made or opened there.
+    // No --project: an empty workbench whose first chat message makes the project.
     std::string next = o.project == "sample" ? o.sample : o.project;
     bool first = true;
     std::vector<std::shared_ptr<std::function<void(int)>>> deferred;  // --do open: steps, kept for the run
+    std::string idea;  // the first message of a project just made from it, sent once it opens
     int status = 0;
     std::vector<Harness> harnessState;  // what was installed and signed in, kept when another project opens
     std::unique_ptr<IAgentClient> agentOwned;
@@ -378,7 +380,10 @@ int main(int argc, char** argv) {
         if (!home) library.touch(next);
         ui::WorkbenchModel model(project.value());
         // The sample keeps its scripted chat; a project of yours keeps its own beside its file.
-        const std::string chatFile = isSample ? o.chat : home ? std::string() : ui::ProjectLibrary::chatPath(next);
+        // A project just made from an idea skips its saved chat: the idea is sent below, which shows it again.
+        const std::string chatFile = isSample          ? o.chat
+                                     : home || !idea.empty() ? std::string()
+                                                             : ui::ProjectLibrary::chatPath(next);
         if (!chatFile.empty() && std::filesystem::exists(chatFile))
             if (auto st = model.loadChat(slurp(chatFile)); !st.ok())
                 std::fprintf(stderr, "chat %s: %s\n", chatFile.c_str(), st.error().message.c_str());
@@ -505,19 +510,22 @@ int main(int argc, char** argv) {
                 }
             }
 
-            // Home: the projects of this machine and the sample; making or opening one switches to it.
-            view.setHomeLists({library.recent(), {{"Desk rover", o.sample, "A small two-wheeled rover with a camera head "
-                                                                           "and a wireless remote, with Simulate"}}});
-            view.setHomeClosable(!home);
-            view.setHomeHandlers(
-                [&](const std::string& idea) {
-                    auto made = library.createFromIdea(idea, clockNow());
+            // The switcher: the projects of this machine and the sample; making or opening one switches to it.
+            view.setProjectLists({library.recent(),
+                                  {{"Desk rover", o.sample, "A small two-wheeled rover with a camera head and a wireless "
+                                                            "remote, with Simulate"}},
+                                  home ? std::string() : next});
+            view.setNoProject(home);
+            view.setProjectHandlers(
+                [&](const std::string& text) {
+                    auto made = library.createFromIdea(text, clockNow());
                     if (!made.ok()) {
                         std::printf("create project: %s\n", made.error().message.c_str());
                         return false;
                     }
                     std::printf("create project: %s\n", made.value().c_str());
                     next = made.value();
+                    idea = text;
                     switching = true;
                     return true;
                 },
@@ -527,11 +535,13 @@ int main(int argc, char** argv) {
                 });
 
             if (o.width > 0 && o.height > 0) Rwindow_set_size(view.window(), o.width, o.height);
-            if (home) view.setHomeOpen(true);
+            // A project made from an idea starts work on it straight away.
+            if (!idea.empty()) view.post([&view, text = idea] { view.sendText(text); });
+            idea.clear();
             if (first) {
                 if (o.open == "tray") view.setTrayOpen(true);
                 if (o.open == "menu") view.setMenuOpen(true);
-                if (o.open == "home") view.setHomeOpen(true);
+                if (o.open == "switcher") view.setSwitcherOpen(true);
                 for (const auto& cmd : o.commands)
                     if (cmd.rfind("create:", 0) == 0) view.post([&view, idea = cmd.substr(7)] { view.createProject(idea); });
                     else if (cmd.rfind("send:", 0) == 0) view.post([&view, text = cmd.substr(5)] { view.sendText(text); });
@@ -567,7 +577,7 @@ int main(int argc, char** argv) {
                     else if (sim->start() && o.simDrive) sim->setDrive(DriveInput{o.simThrottle, o.simSteer});
                 }
             }
-            std::printf("workbench ready: %s, %zu chat entries\n", home ? "home" : model.project().name.c_str(),
+            std::printf("workbench ready: %s, %zu chat entries\n", home ? "no project" : model.project().name.c_str(),
                         model.chat().size());
             std::fflush(stdout);
 

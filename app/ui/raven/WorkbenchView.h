@@ -81,15 +81,20 @@ public:
     // Runs a harness command as its button would: install:<id>, signin:<id>, answer:<id>, cancel:<id>,
     // signout:<id>, off:<id>, on:<id>, add:<registry id>, remove:<id>, choose:<id>[/<model>]. For the shots.
     bool harnessCommand(const std::string& command);
-    // Home: start a project from an idea, or open a recent one or the sample. The launch screen when no project
-    // is open (setHomeClosable(false): it cannot be closed then). The brand in the top bar opens it again.
-    struct HomeLists { std::vector<ProjectEntry> recent, samples; };
-    void setHomeLists(HomeLists lists);
-    void setHomeClosable(bool closable) { homeClosable_ = closable; }
-    void setHomeOpen(bool open);
-    bool homeOpen() const { return homeOpen_; }
+    // The project switcher under the brand (click it, or Ctrl/Cmd+P): find a project, start one from an idea,
+    // or open a recent one or the sample, with dots for threads working or waiting in each.
+    struct ProjectLists {
+        std::vector<ProjectEntry> recent, samples;
+        std::string current;  // the open project's file; empty before the first project
+    };
+    void setProjectLists(ProjectLists lists);
+    void setSwitcherOpen(bool open);
+    bool switcherOpen() const { return switcherOpen_; }
+    // First launch, no project yet: the empty workbench asks what to make, and the first chat message creates
+    // the project from it.
+    void setNoProject(bool none);
     // `create` makes a project from the idea and opens it, false when it could not; `open` opens a project file.
-    void setHomeHandlers(std::function<bool(const std::string& idea)> create,
+    void setProjectHandlers(std::function<bool(const std::string& idea)> create,
                          std::function<void(const std::string& path)> open) {
         createHandler_ = std::move(create);
         openHandler_ = std::move(open);
@@ -133,8 +138,9 @@ private:
     void buildChat();
     void placePin();
     void bindHarness();
-    void bindHome();
-    void buildHome();
+    void bindSwitcher();
+    void buildSwitcher();
+    void buildBrandBadge();
     void buildHarnessChip();
     void buildPicker();
     void buildOnboard();
@@ -211,8 +217,8 @@ private:
     uint64_t shownHarness_ = 0;
     std::string shownOnboardSel_;
     // home
-    bool homeOpen_ = false, homeClosable_ = true;
-    HomeLists home_;
+    bool switcherOpen_ = false, noProject_ = false;
+    ProjectLists projects_;
     std::function<bool(const std::string&)> createHandler_;
     std::function<void(const std::string&)> openHandler_;
 };

@@ -37,6 +37,7 @@ struct Collected {
     std::vector<std::vector<Harness>> harnessLists;
     std::vector<ThreadMessages> conversations;
     std::vector<ViewRequested> views;
+    std::vector<ProjectsUpdated> activity;
 };
 
 // The fake bridge writes a request's events before its answer, so once a call returns its events are queued.
@@ -50,6 +51,7 @@ Collected drain(IAgentClient& client, EventBus& bus) {
         if (auto* h = std::get_if<HarnessesUpdated>(&e)) got.harnessLists.push_back(h->harnesses);
         if (auto* t = std::get_if<ThreadMessages>(&e)) got.conversations.push_back(*t);
         if (auto* v = std::get_if<ViewRequested>(&e)) got.views.push_back(*v);
+        if (auto* p = std::get_if<ProjectsUpdated>(&e)) got.activity.push_back(*p);
     });
     client.poll(bus);
     bus.drain();
@@ -123,6 +125,10 @@ TEST_CASE("chat and a comment reach the bridge and come back as events") {
     REQUIRE(client.watchThread(started.value().agent, true).ok());
 
     auto got = drain(client, bus);
+    REQUIRE(got.activity.size() == 1);
+    REQUIRE(got.activity[0].projects.size() == 1);
+    CHECK(got.activity[0].projects[0].root == "/elsewhere");
+    CHECK(got.activity[0].projects[0].waiting == 2);
     REQUIRE(got.conversations.size() == 1);
     CHECK(got.conversations[0].agent.value == "thread-cmt:9");
     REQUIRE(got.conversations[0].messages.size() == 2);
