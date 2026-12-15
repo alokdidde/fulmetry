@@ -136,6 +136,10 @@
 				<ScrollBox Name="threads" Slot.Fill="1" Visibility="Collapsed">
 					<VBox Name="thread.list" Spacing="4" Slot.Padding="10,12,10,14"/>
 				</ScrollBox>
+				<!-- the project's AGENTS.md: what every agent reads before it starts -->
+				<ScrollBox Name="context" Slot.Fill="1" Visibility="Collapsed">
+					<VBox Name="context.list" Spacing="10" Slot.Padding="14,14,14,14"/>
+				</ScrollBox>
 				<Rule Name="composer.rule" Vertical="false"/>
 				<VBox Name="composer.area" Spacing="8" Slot.Padding="12,10,12,12">
 					<HBox Name="about" Spacing="6">

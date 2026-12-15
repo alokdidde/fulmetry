@@ -5,6 +5,10 @@
 #include <cmath>
 #include <cstdio>
 #include <ctime>
+#include <fstream>
+#include <iterator>
+
+#include "fulmetry/ui/ProjectLibrary.h"
 
 namespace fulmetry::ui {
 
@@ -1089,7 +1093,8 @@ void WorkbenchView::buildDockTabs() {
     Rid tabs = find("chat.tabs");
     if (tabs == R_INVALID_ID) return;
     Rwidget_clear_children(tabs);
-    auto tab = [&](const std::string& text, bool on, int count, bool threads) {
+    auto tab = [&](const std::string& text, DockTab which, int count) {
+        const bool on = dockTab_ == which;
         Rid b = border(tabs, on ? kHud2 : kHud, 1, 8, 11, 6);
         Rid row = hbox(b, 6);
         Rid l = label(row, text, on ? fonts_.semibold : fonts_.regular, 13.5f, on ? kInk : kMute);
@@ -1100,21 +1105,51 @@ void WorkbenchView::buildDockTabs() {
             Rslot_set_valign(n, R_VALIGN_CENTER);
             Rslot_set_valign(badge, R_VALIGN_CENTER);
         }
-        onClick(b, [this, threads] { post([this, threads] { setDockTab(threads); }); }, {on ? kHud2 : kHud, kHud2, 1, 1, true});
+        onClick(b, [this, which] { post([this, which] { setDockTab(which); }); }, {on ? kHud2 : kHud, kHud2, 1, 1, true});
     };
-    tab(clamp(model_.project().name, 24), !threadsTab_, 0, false);
-    const int waiting = model_.threadsIn(ThreadState::Waiting);
-    tab("Threads", threadsTab_, waiting, true);
+    tab(clamp(model_.project().name, 20), DockTab::Chat, 0);
+    tab("Threads", DockTab::Threads, model_.threadsIn(ThreadState::Waiting));
+    if (!noProject_) tab("Context", DockTab::Context, 0);
 }
 
-void WorkbenchView::setDockTab(bool threads) {
-    threadsTab_ = threads;
-    Rwidget_set_visibility(find("messages"), threads ? R_COLLAPSED : R_VISIBLE);
-    Rwidget_set_visibility(find("threads"), threads ? R_VISIBLE : R_COLLAPSED);
-    Rwidget_set_visibility(find("composer.rule"), threads ? R_COLLAPSED : R_VISIBLE);
-    Rwidget_set_visibility(find("composer.area"), threads ? R_COLLAPSED : R_VISIBLE);
+void WorkbenchView::setDockTab(DockTab tab) {
+    dockTab_ = tab;
+    const bool chat = tab == DockTab::Chat;
+    Rwidget_set_visibility(find("messages"), chat ? R_VISIBLE : R_COLLAPSED);
+    Rwidget_set_visibility(find("threads"), tab == DockTab::Threads ? R_VISIBLE : R_COLLAPSED);
+    Rwidget_set_visibility(find("context"), tab == DockTab::Context ? R_VISIBLE : R_COLLAPSED);
+    Rwidget_set_visibility(find("composer.rule"), chat ? R_VISIBLE : R_COLLAPSED);
+    Rwidget_set_visibility(find("composer.area"), chat ? R_VISIBLE : R_COLLAPSED);
+    if (tab == DockTab::Context) buildContext();
     shownChat_ = 0;  // rebuild the tabs, chat and threads on the next sync
-    std::printf("dock tab: %s\n", threads ? "threads" : "chat");
+    std::printf("dock tab: %s\n", chat ? "chat" : tab == DockTab::Threads ? "threads" : "context");
+    std::fflush(stdout);
+}
+
+void WorkbenchView::buildContext() {
+    Rid list = find("context.list");
+    if (list == R_INVALID_ID) return;
+    Rwidget_clear_children(list);
+    std::string text;
+    if (std::ifstream in{instructionsFile_, std::ios::binary}) text.assign(std::istreambuf_iterator<char>(in), {});
+    wrapLabel(list,
+              "Every agent in this project reads AGENTS.md before it starts. Ask the chat to remember something and "
+              "it adds a line under Memory.",
+              fonts_.regular, 12.5f, kMute);
+    int lines = 0;
+    for (const char* heading : {"Instructions", "Memory"}) {
+        const std::string body = ui::ProjectLibrary::section(text, heading);
+        lines += body.empty() ? 0 : static_cast<int>(std::count(body.begin(), body.end(), '\n')) + 1;
+        Rid head = label(list, heading, fonts_.semibold, 13, kInk);
+        Rslot_set_padding(head, 0, 6, 0, 0);
+        Rid t = wrapLabel(list, body.empty() ? "Nothing yet." : body, fonts_.regular, 13, body.empty() ? kMute : kBody);
+        Rlabel_set_selectable(t, R_TRUE);
+    }
+    Rid row = hbox(list, 8);
+    Rslot_set_padding(row, 0, 8, 0, 0);
+    if (!instructionsFile_.empty())
+        button(row, "Edit AGENTS.md", false, [path = instructionsFile_] { Ropen_url(path.c_str()); }, "external");
+    std::printf("context: %s, %d lines\n", text.empty() ? "no AGENTS.md" : "AGENTS.md", lines);
     std::fflush(stdout);
 }
 

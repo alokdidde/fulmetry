@@ -22,7 +22,7 @@
 // and Claude Code and Codex are the real ones: installed, signed in and out through their own CLIs (CliSignIn).
 // --cli-accounts does that with --harnesses too.
 // --do runs a harness command once the window is up, as its button would (WorkbenchView::harnessCommand), e.g.
-// --do signin:codex. --do send:<text> sends a chat message; --do tab:threads opens the Threads tab;
+// --do signin:codex. --do send:<text> sends a chat message; --do tab:threads|tab:context opens that tab;
 // --do open:<n> opens the nth newest thread in a pane; --do comment:send sends the pinned comment;
 // --do view:<steps> applies view steps as the project chat would, e.g. view:[{"do":"isolate","parts":["Battery pack"]}]
 // (contracts/agent/fulmetry-ext.schema.json, viewStep). The chosen harness and model are kept in settings.json under FULMETRY_CONFIG_DIR, else
@@ -378,6 +378,10 @@ int main(int argc, char** argv) {
             continue;
         }
         if (!home) library.touch(next);
+        // Projects made before AGENTS.md get one; the sample ships its own.
+        if (!home && !isSample)
+            if (auto st = ui::ProjectLibrary::ensureInstructions(next, project->name); !st.ok())
+                std::fprintf(stderr, "instructions: %s\n", st.error().message.c_str());
         ui::WorkbenchModel model(project.value());
         // The sample keeps its scripted chat; a project of yours keeps its own beside its file.
         // A project just made from an idea skips its saved chat: the idea is sent below, which shows it again.
@@ -516,6 +520,7 @@ int main(int argc, char** argv) {
                                                             "remote, with Simulate"}},
                                   home ? std::string() : next});
             view.setNoProject(home);
+            view.setInstructionsFile(home ? std::string() : ui::ProjectLibrary::instructionsPath(next));
             view.setProjectHandlers(
                 [&](const std::string& text) {
                     auto made = library.createFromIdea(text, clockNow());
@@ -545,7 +550,8 @@ int main(int argc, char** argv) {
                 for (const auto& cmd : o.commands)
                     if (cmd.rfind("create:", 0) == 0) view.post([&view, idea = cmd.substr(7)] { view.createProject(idea); });
                     else if (cmd.rfind("send:", 0) == 0) view.post([&view, text = cmd.substr(5)] { view.sendText(text); });
-                    else if (cmd == "tab:threads") view.post([&view] { view.showThreads(true); });
+                    else if (cmd == "tab:threads") view.post([&view] { view.showDockTab(ui::WorkbenchView::DockTab::Threads); });
+                    else if (cmd == "tab:context") view.post([&view] { view.showDockTab(ui::WorkbenchView::DockTab::Context); });
                     else if (cmd.rfind("view:", 0) == 0) {
                         auto request = net::wire::viewRequested(R"({"agentId":"chat","role":"chat","steps":)" +
                                                                 cmd.substr(5) + "}");

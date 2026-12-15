@@ -131,8 +131,55 @@ Result<std::string> ProjectLibrary::createFromIdea(const std::string& idea, cons
 
     const json chat = {{"entries", json::array({{{"author", "You"}, {"time", time}, {"text", idea}}})}};
     std::ofstream(chatPath(path), std::ios::binary | std::ios::trunc) << chat.dump(2) << "\n";
+    if (auto st = ensureInstructions(path, name, idea); !st.ok()) return st.error();
     touch(path);
     return path;
+}
+
+std::string ProjectLibrary::instructionsPath(const std::string& projectPath) {
+    return (fs::path(projectPath).parent_path() / "AGENTS.md").string();
+}
+
+Status ProjectLibrary::ensureInstructions(const std::string& projectPath, const std::string& name,
+                                          const std::string& idea) {
+    const fs::path agents = instructionsPath(projectPath);
+    const fs::path claude = agents.parent_path() / "CLAUDE.md";
+    if (!fs::exists(agents)) {
+        std::ofstream out(agents, std::ios::binary | std::ios::trunc);
+        out << "# " << name << "\n\n";
+        if (!idea.empty()) out << idea << "\n\n";
+        out << "## Instructions\n\n"
+               "<!-- How every agent should work on this project. Agents read this file before they start. -->\n\n"
+               "## Memory\n\n"
+               "<!-- Decisions and preferences to keep. The project chat adds a line here when you ask it to "
+               "remember something. -->\n";
+        if (!out) return Error{"io", "cannot write " + agents.string()};
+    }
+    // Claude Code reads CLAUDE.md, not AGENTS.md; importing it keeps one file to edit.
+    if (!fs::exists(claude)) {
+        std::ofstream out(claude, std::ios::binary | std::ios::trunc);
+        out << "@AGENTS.md\n";
+        if (!out) return Error{"io", "cannot write " + claude.string()};
+    }
+    return Ok{};
+}
+
+std::string ProjectLibrary::section(const std::string& agentsMd, const std::string& heading) {
+    std::istringstream in(agentsMd);
+    std::string line, out;
+    bool inside = false;
+    while (std::getline(in, line)) {
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        if (line.rfind("## ", 0) == 0) {
+            if (inside) break;
+            inside = line.substr(3) == heading;
+            continue;
+        }
+        if (inside && line.rfind("<!--", 0) != 0) out += line + "\n";
+    }
+    const auto first = out.find_first_not_of(" \t\n");
+    if (first == std::string::npos) return {};
+    return out.substr(first, out.find_last_not_of(" \t\n") - first + 1);
 }
 
 }  // namespace fulmetry::ui
