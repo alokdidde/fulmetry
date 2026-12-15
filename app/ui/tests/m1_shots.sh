@@ -43,6 +43,8 @@ shot camera-head --select part:rover/camera-head
 shot exploded --explode
 shot all-objects --tab 0
 shot actions-menu --open menu
+shot view-isolate --do 'view:[{"do":"isolate","parts":["Left gear motor"]}]'
+shot view-wheel-bottom --do 'view:[{"do":"look","from":"bottom","at":"Left wheel"}]'
 
 # ---- interaction: X11 drag, wheel and click on the stage (positions come from the app's own report)
 LOG="$LOGS/interaction.log"

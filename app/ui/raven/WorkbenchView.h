@@ -15,6 +15,7 @@
 #include "fulmetry/core/Events.h"
 #include "fulmetry/core/IAgentClient.h"
 #include "fulmetry/ui/ProjectLibrary.h"
+#include "fulmetry/ui/ViewControl.h"
 #include "fulmetry/ui/WorkbenchModel.h"
 
 namespace fulmetry::ui {
@@ -104,6 +105,13 @@ public:
     void askAbout(const PartId& part, const std::string& text);
     Rid widget(const char* name) const { return find(name); }
     WorkbenchModel& model() { return model_; }
+    // The view as the chat drives it; the live stage applies it.
+    ViewControl& views() { return views_; }
+    // An agent's view: applied now for the project chat and for the thread pane the person last typed in, else
+    // offered behind Show me on that thread.
+    void onViewRequested(const ViewRequested& request);
+    void applyView(const std::vector<ViewStep>& steps);
+    void showMe(const AgentId& agent) { applyOutcome(views_.showMe(agent)); }
     const kit::Fonts& fonts() const { return fonts_; }
     const std::string& assets() const { return opt_.assets; }
     Rid eyebrow(Rid parent, const std::string& text, float size = 12);
@@ -150,6 +158,8 @@ private:
     void buildThreads();
     void threadRow(Rid list, const AgentCardView& card);
     void buildPanes();
+    void buildViewBar();
+    void applyOutcome(const ViewControl::Outcome& out);
     void pane(Rid host, const AgentId& id);
     void replyIn(const AgentId& id);
     void answer(const AgentCardView& card, ApprovalDecision decision);
@@ -158,6 +168,10 @@ private:
     std::string now() const;
 
     WorkbenchModel& model_;
+    ViewControl views_{model_};
+    uint64_t shownViews_ = 0;
+    std::optional<AgentId> typedIn_;          // the thread pane the person last replied in; cleared by the chat
+    std::vector<std::string> notFound_;       // names the last view could not find, shown in the view bar
     IAgentClient* agent_;
     EventBus& bus_;
     Options opt_;

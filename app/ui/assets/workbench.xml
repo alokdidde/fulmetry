@@ -91,6 +91,9 @@
 			<!-- gestures hint, bottom left -->
 			<Label Name="hint" Markdown="true" TextSize="11.5" Color="#5D6670" Slot.HAlign="Left" Slot.VAlign="Bottom" Slot.Padding="16,0,0,16" HitTestable="false"/>
 
+			<!-- view the chat changed: Back, Show all, names it could not find -->
+			<HBox Name="viewbar" Spacing="8" Visibility="Collapsed" Slot.HAlign="Left" Slot.VAlign="Bottom" Slot.Padding="16,0,0,60"/>
+
 			<!-- the action menu: groups of icon tiles -->
 			<Panel Name="menu" Pad="10" Width="312" Visibility="Collapsed" Slot.HAlign="Center" Slot.VAlign="Bottom" Slot.Padding="0,0,0,68">
 				<VBox Name="menu.body" Spacing="10"/>

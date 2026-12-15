@@ -15,7 +15,8 @@ namespace fulmetry {
 // Version of the fulmetry.* extension this header speaks (x-fulmetryExtVersion in the schema).
 // 2: provider is any T3 Code provider instance id, with an optional model, on comments and chat alike.
 // 3: fulmetry.subscribe again switches project on the same connection; fulmetry.projectsUpdated counts agents.
-inline constexpr int kFulmetryExtVersion = 4;
+// 5: fulmetry.viewRequested, the view steps in an agent's reply.
+inline constexpr int kFulmetryExtVersion = 5;
 // A comment's render: at most kMaxRenderSide pixels a side, and at most kMaxRenderPngBytes once encoded as PNG.
 // A larger render is refused with invalid_argument (side, or rgba size not width * height * 4) or render_too_large.
 inline constexpr int kMaxRenderSide = 2048;

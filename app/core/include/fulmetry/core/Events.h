@@ -127,9 +127,22 @@ struct HarnessesUpdated { std::vector<Harness> harnesses; };
 // The whole conversation of a thread the app watches (IAgentClient::watchThread), sent again when it changes.
 struct ThreadMessages { AgentId agent; std::vector<ChatMessage> messages; };
 
+// One step of the 3D view an agent asks for (fulmetry.viewRequested). Parts and objects are named as the agent
+// wrote them, by name or id; the workbench resolves them.
+struct ViewStep {
+    enum class Kind { Isolate, ShowAll, Select, Frame, Look, Object, Explode, Xray, Simulate, Back, Reset };
+    Kind kind = Kind::Reset;
+    std::vector<std::string> parts;  // Isolate: several; Select, Frame, Look: at most one (none: the whole subject)
+    std::string object;              // Object: an object, or "all"
+    std::string from;                // Look: front, back, left, right, top, bottom or iso
+    bool on = true;                  // Explode, Xray, Simulate
+};
+// chat: from the project chat, which moves the view; another thread's view waits behind its Show me.
+struct ViewRequested { AgentId agent; bool chat = false; std::vector<ViewStep> steps; };
+
 using Event = std::variant<SelectionChanged, HoverChanged, ViewModeChanged, CommentPosted, CommentUpdated,
                            RevisionSaved, CheckUpdated, JobProgress, AgentUpdated, ChatPosted, Banner, HarnessesUpdated,
-                           ThreadMessages>;
+                           ThreadMessages, ViewRequested>;
 
 // Producers may publish from any thread; drain() delivers on the caller's (UI) thread, in order.
 class EventBus {

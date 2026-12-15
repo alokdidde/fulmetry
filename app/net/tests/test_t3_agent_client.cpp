@@ -36,6 +36,7 @@ struct Collected {
     std::vector<std::string> banners;
     std::vector<std::vector<Harness>> harnessLists;
     std::vector<ThreadMessages> conversations;
+    std::vector<ViewRequested> views;
 };
 
 // The fake bridge writes a request's events before its answer, so once a call returns its events are queued.
@@ -48,6 +49,7 @@ Collected drain(IAgentClient& client, EventBus& bus) {
         if (auto* b = std::get_if<Banner>(&e)) got.banners.push_back(b->text);
         if (auto* h = std::get_if<HarnessesUpdated>(&e)) got.harnessLists.push_back(h->harnesses);
         if (auto* t = std::get_if<ThreadMessages>(&e)) got.conversations.push_back(*t);
+        if (auto* v = std::get_if<ViewRequested>(&e)) got.views.push_back(*v);
     });
     client.poll(bus);
     bus.drain();
@@ -130,6 +132,17 @@ TEST_CASE("chat and a comment reach the bridge and come back as events") {
     REQUIRE(got.chat.size() == 1);
     CHECK(got.chat[0].author == "Raven");
     CHECK(got.chat[0].agent->value == "chat");
+    // The chat's view steps, unknown ones skipped.
+    REQUIRE(got.views.size() == 1);
+    CHECK(got.views[0].chat);
+    REQUIRE(got.views[0].steps.size() == 3);
+    CHECK(got.views[0].steps[0].kind == ViewStep::Kind::Isolate);
+    CHECK(got.views[0].steps[0].parts == std::vector<std::string>{"Left gear motor"});
+    CHECK(got.views[0].steps[1].kind == ViewStep::Kind::Look);
+    CHECK(got.views[0].steps[1].from == "bottom");
+    CHECK(got.views[0].steps[1].parts == std::vector<std::string>{"Left wheel"});
+    CHECK(got.views[0].steps[2].kind == ViewStep::Kind::Xray);
+    CHECK_FALSE(got.views[0].steps[2].on);
     REQUIRE(got.comments.size() == 2);
     CHECK(got.comments[0].status == CommentStatus::Working);
     CHECK(got.comments[1].status == CommentStatus::Resolved);

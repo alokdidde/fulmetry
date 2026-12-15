@@ -22,7 +22,9 @@
 // --cli-accounts does that with --harnesses too.
 // --do runs a harness command once the window is up, as its button would (WorkbenchView::harnessCommand), e.g.
 // --do signin:codex. --do send:<text> sends a chat message; --do tab:threads opens the Threads tab;
-// --do open:<n> opens the nth newest thread in a pane; --do comment:send sends the pinned comment. The chosen harness and model are kept in settings.json under FULMETRY_CONFIG_DIR, else
+// --do open:<n> opens the nth newest thread in a pane; --do comment:send sends the pinned comment;
+// --do view:<steps> applies view steps as the project chat would, e.g. view:[{"do":"isolate","parts":["Battery pack"]}]
+// (contracts/agent/fulmetry-ext.schema.json, viewStep). The chosen harness and model are kept in settings.json under FULMETRY_CONFIG_DIR, else
 // $XDG_CONFIG_HOME/fulmetry or ~/.config/fulmetry (%APPDATA%\Fulmetry on Windows).
 // Simulate (the button, or --simulate at start) drives the object in a room: fixtures/rover/sim/living-room.json by
 // default, on MuJoCo when this build has it (FULMETRY_WITH_MUJOCO), else on the kinematic fake. --sim-seconds steps
@@ -67,6 +69,7 @@
 #include "fakes/FakeSimulation.h"
 #include "fulmetry/net/AgentClient.h"
 #include "fulmetry/net/CliSignIn.h"
+#include "fulmetry/net/T3AgentClient.h"
 #include "fulmetry/project/ProjectIO.h"
 #include "fulmetry/ui/ProjectLibrary.h"
 #if defined(FULMETRY_HAS_WICKED)
@@ -533,6 +536,11 @@ int main(int argc, char** argv) {
                     if (cmd.rfind("create:", 0) == 0) view.post([&view, idea = cmd.substr(7)] { view.createProject(idea); });
                     else if (cmd.rfind("send:", 0) == 0) view.post([&view, text = cmd.substr(5)] { view.sendText(text); });
                     else if (cmd == "tab:threads") view.post([&view] { view.showThreads(true); });
+                    else if (cmd.rfind("view:", 0) == 0) {
+                        auto request = net::wire::viewRequested(R"({"agentId":"chat","role":"chat","steps":)" +
+                                                                cmd.substr(5) + "}");
+                        view.post([&view, request] { view.onViewRequested(request); });
+                    }
                     else if (cmd == "comment:send")
                         view.post([&view] {
                             if (const Comment* c = view.model().stagePin().comment) view.sendComment(*c);

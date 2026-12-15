@@ -49,6 +49,10 @@ def advance():
                 event(type="fulmetry.commentUpdated", commentId=a["commentId"], status="resolved", agentId=agent_id,
                       reply="Resized the wheels to 70 mm.")
             else:
+                event(type="fulmetry.viewRequested", agentId=agent_id, role="chat",
+                      steps=[{"do": "isolate", "parts": ["Left gear motor"]},
+                             {"do": "look", "from": "bottom", "at": "Left wheel"},
+                             {"do": "spin"}, {"do": "xray", "on": False}])
                 event(type="fulmetry.chatPosted", author="Raven", text="It is a desk rover.", agentId=agent_id)
         if stage < 2:
             a["_stage"] = stage + 1
@@ -84,7 +88,7 @@ def handle(req):
     raise LookupError("unknown_method", method)
 
 
-send({"event": {"type": "fulmetry.ready", "fulmetryExt": 4}})
+send({"event": {"type": "fulmetry.ready", "fulmetryExt": 5}})
 print("a stray warning that is not a frame", flush=True)
 if os.environ.get("FAKE_BRIDGE") == "die":
     sys.exit(3)
