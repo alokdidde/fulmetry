@@ -67,7 +67,10 @@ public:
     void setMenuOpen(bool open);
     void send();
     void sendText(const std::string& text);  // as typing it into the composer and pressing Send
-    void showThreads(bool threads) { setDockTab(threads); }
+    enum class DockTab { Chat, Threads, Context };
+    void showDockTab(DockTab tab) { setDockTab(tab); }
+    // The Context tab shows the project's AGENTS.md (its Instructions and Memory), read again each time it opens.
+    void setInstructionsFile(std::string path) { instructionsFile_ = std::move(path); }
     // Opens a thread in a pane beside the chat (as many as fit beside a usable stage) and follows its conversation.
     void openThread(const AgentId& id);
     void closeThread(const AgentId& id);
@@ -169,7 +172,8 @@ private:
     void pane(Rid host, const AgentId& id);
     void replyIn(const AgentId& id);
     void answer(const AgentCardView& card, ApprovalDecision decision);
-    void setDockTab(bool threads);
+    void setDockTab(DockTab tab);
+    void buildContext();
     void animateDots(double t);
     std::string now() const;
 
@@ -191,7 +195,8 @@ private:
     int scrollFrames_ = 0;
     std::vector<Rid> tabWidgets_;
     std::map<std::string, Rid> chatChips_;  // part id -> its first chip in the chat
-    bool threadsTab_ = false;               // the dock shows the Threads tab, not the project's chat
+    DockTab dockTab_ = DockTab::Chat;
+    std::string instructionsFile_;
     std::vector<Rid> dots_;                 // three per working thread, in the chat and the Threads tab
     int dotPhase_ = -1;
     std::vector<Rid> pinDots_;  // the stage tag's, rebuilt with the pin rather than the chat

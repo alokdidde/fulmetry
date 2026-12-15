@@ -356,6 +356,18 @@ TEST_CASE("a project starts from an idea, named after it, and opens from the rec
     REQUIRE(model.chat().size() == 1);
     CHECK(model.chat()[0].text == "a plant watering robot that waters my basil");
 
+    // AGENTS.md beside it holds the idea and empty Instructions and Memory, which CLAUDE.md imports; an edit the
+    // person or an agent made is kept when the project opens again.
+    const auto agents = ProjectLibrary::instructionsPath(first.value());
+    CHECK(slurp((fs::path(agents).parent_path() / "CLAUDE.md").string()) == "@AGENTS.md\n");
+    CHECK(slurp(agents).find("a plant watering robot that waters my basil") != std::string::npos);
+    CHECK(ProjectLibrary::section(slurp(agents), "Memory").empty());
+    std::ofstream(agents, std::ios::app) << "- Pump runs on 5 V.\n";
+    REQUIRE(ProjectLibrary::ensureInstructions(first.value(), "Plant watering robot").ok());
+    CHECK(ProjectLibrary::section(slurp(agents), "Memory") == "- Pump runs on 5 V.");
+    CHECK(ProjectLibrary::section("## Instructions\r\n\r\n- Metric.\r\n## Memory\n- x\n", "Instructions") == "- Metric.");
+    CHECK(ProjectLibrary::section("# Title\nNo sections.\n", "Memory").empty());
+
     // The same idea again gets its own folder; the newest is first in the recent list.
     auto second = library.createFromIdea("A plant watering robot", "10:01");
     REQUIRE(second.ok());
